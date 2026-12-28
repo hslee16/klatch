@@ -4,7 +4,8 @@
 //! (`@all`). It is a view setting, not a room concept: nothing is deleted or marked read, and an explicit `read`,
 //! `history` or `wait` is never narrowed, so narrowing can only delay news that is not for the member, never hide it.
 //! The wake is narrower by default (#2772): it costs a model turn, so a member that never chose a view is woken only
-//! by mail for it (see `wake_visible`); an explicit `all` wakes for everything.
+//! by mail for it (see `wake_visible`); an explicit `all` wakes for everything. After a long idle that turn can cost more:
+//! once the provider's prompt cache has expired, the whole context is read again at the uncached price (#3399).
 
 use super::*;
 use std::collections::HashMap;

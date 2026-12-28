@@ -261,11 +261,6 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
         self.wire("post", p).map(|r| {
             let mut r = self.with_never_read(r, &a.room);
             put(&mut r, "hint", hint);
-            put(
-                &mut r,
-                "addressed",
-                self.session.address_notes(&a.room, &a.body),
-            );
             r
         })
     }

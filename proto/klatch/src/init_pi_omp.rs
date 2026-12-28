@@ -320,6 +320,11 @@ fn after(
         harness.tested_on(),
         harness.word()
     )?;
+    writeln!(
+        io.out,
+        "Text klatch gives {} is sent to its model provider and saved in plaintext in its session file: do not use it with sealed rooms (SECURITY.md).",
+        harness.word()
+    )?;
     let state = if enforce {
         "on: an edit of a path another member holds is blocked (--no-enforce or KLATCH_ENFORCE=0 turns it off)"
     } else {

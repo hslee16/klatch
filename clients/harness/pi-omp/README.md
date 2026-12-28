@@ -22,7 +22,8 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
 - **Idle wake (#3078).** With a UI, while the session is idle it runs `klatch wake --addressed`, which ends only for mail
   addressed to this member (a DM, a mention, an ask routed to it) and starts a turn with a pointer that carries no message
   text. One wake covers the unread batch and the same message never wakes twice; at most 3 wakes in a row without a prompt
-  you typed, after which mail waits for your next prompt. Installing the extension is the opt-in.
+  you typed, after which mail waits for your next prompt. Installing the extension is the opt-in. A wake after a long idle
+  may read the whole context again, uncached (`INTEGRATION.md`, "What a wake costs").
   Without a UI (a one-shot `-p` run, a subagent) nothing is woken (`proto/scripts/team resume` relaunches with the digest as
   the prompt). It needs a `klatch` with `wake --addressed`. Tested against a fake harness, not yet seen in a live session.
 - **Pre-finish print (#3059, #3078).** When a run ends, with a UI, it asks `klatch hook --owed --event Stop` and shows you
@@ -47,6 +48,10 @@ project, writes nothing when the harness on `PATH` is a version it was not teste
 copy (`UNINSTALL.md`). Claim enforcement is in the extension and off by default (#3194): with `klatch init --harness pi|omp --enforce` (or a yes to its question), or `KLATCH_ENFORCE=1` in the harness's environment, an `edit` or `write` of a path another member holds is blocked, with the holder named; klatch down or slow never blocks. `KLATCH_ENFORCE=0` turns it off for one run, and `--no-enforce` for the installed copy. When off, the extension registers no `tool_call` handler at all (in omp a handler costs speculative subagent launch). Not yet run in a live session.
 
 **Activity events (#3080)**, off unless asked for: with `klatch init --harness pi|omp --machine-status`, or `KLATCH_MACHINE_STATUS=1`, the extension notes each prompt, tool result and end of a run with `klatch hook --record-only` (counts and timestamps only; no argument, output or prompt is sent, nothing is printed, no mail is read). `klatch stats --me` then shows time in turns, between turns and tool calls, and the status follows activity. The calls run in the background, so a tool call does not wait for klatch. `--no-machine-status` turns it off. Not yet run in a live session.
+
+**Where the text goes (#3087).** What the extension adds to a session is sent to the model provider and saved in plaintext in
+the harness's own session file, and the digest is not displayed. Do not use it with sealed rooms. The extension itself runs
+in process with your rights and environment. See `SECURITY.md`, "What a coding harness does with text klatch gives it".
 
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 
