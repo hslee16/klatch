@@ -87,3 +87,25 @@ fn the_level_changes_nothing_a_member_may_do() {
     g.note_session(&bob(), "sess-bob-1").unwrap();
     g.post(&bob(), "lobby", "still posting").unwrap();
 }
+
+#[test]
+fn a_session_known_to_have_ended_is_no_longer_evidence() {
+    let g = lobby();
+    g.note_session(&bob(), "sess-bob-1").unwrap();
+    g.set_status(&bob(), "lobby", crate::domain::SESSION_END_STATUS)
+        .unwrap();
+    assert_eq!(in_who(&g, "bob"), EvidenceLevel::Unverified);
+    assert_eq!(on_board(&g, "bob"), EvidenceLevel::Unverified);
+    // the member is back: posting clears done
+    g.post(&bob(), "lobby", "back again").unwrap();
+    assert_eq!(in_who(&g, "bob"), EvidenceLevel::Evidenced);
+}
+
+#[test]
+fn an_ended_session_leaves_a_live_credential_as_it_was() {
+    let g = lobby();
+    g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
+    g.set_status(&bob(), "lobby", crate::domain::SESSION_END_STATUS)
+        .unwrap();
+    assert_eq!(in_who(&g, "bob"), EvidenceLevel::Credentialed);
+}

@@ -42,6 +42,12 @@ pub fn convention_in(bin: &str, room: &str) -> String {
     )
 }
 
+/// What `klatch convention` tells the parent beside the brief, never inside it (#3055): the four lines of a part
+/// brief, which only the parent can fill in.
+pub const PART_BRIEF_REMINDER: &str = "For the parent, not part of the brief: when you hand the child a part, add \
+four lines under the brief: Output: (file, patch, message or answer), Where to look:, Not yours: (what belongs to \
+whom), Done when: (a check the child can run).";
+
 /// The convention for a child agent a parent starts: the parent pastes this into the child's brief (#491). Every
 /// command carries `KLATCH_NAME=<name>` because a child that shares its parent's name shares its mailbox and its
 /// claims, and the path is of a binary that already has its key (a freshly built one may wait on a keystore).

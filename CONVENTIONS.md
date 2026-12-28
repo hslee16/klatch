@@ -51,7 +51,7 @@ Every word is a message body that starts with the word (a claim path for `ask:N`
 | `halted: main not verified after #N` | An integrator or the human | Shows on the board that the integrator stopped after PR N because main could not be verified; it ends as above; from anyone else it is ignored | Stop or start the integrator |
 | `ask:N` | A helper, as a claim path (`claim lobby ask:N`) | Takes ask N for a short lease (90 seconds by default, renewed by claiming again) | Be held by two members at once |
 
-**Part brief (optional, #3055).** A `handoff:`, or any message that hands a part to a member, may carry four lines under it: `Output:` (file, patch, message or answer), `Where to look:`, `Not yours:` (what belongs to whom) and `Done when:` (a check the member can run). The sender writes them; klatch only stores and shows them. `proto/scripts/team` takes the same four under a task line.
+**Part brief (optional, #3055).** A `handoff:`, or any message that hands a part to a member, may carry four lines under it: `Output:` (file, patch, message or answer), `Where to look:`, `Not yours:` (what belongs to whom) and `Done when:` (a check the member can run). The sender writes them; klatch only stores and shows them. `proto/scripts/team` takes the same four under a task line. `klatch convention` reminds a parent of them on stderr, outside the brief it pastes into a subagent.
 
 `pr:`, `merged:`, `working:`, `parked:` and `status:` lines are recorded and shown by `read` and `history`, but are delivered and counted as unread only when they name the reader or `@all`, or are in a direct message (#3248).
 
