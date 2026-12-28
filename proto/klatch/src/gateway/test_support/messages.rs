@@ -51,7 +51,7 @@ impl MessageStore for SpyStore {
         self.inner.wake_poll(at, now)
     }
 
-    fn wake_seen(&self, at: Seat, seq: Seq, now: i64) -> Result<()> {
+    fn wake_seen(&self, at: Seat, seq: Seq, now: i64) -> Result<bool> {
         self.inner.wake_seen(at, seq, now)
     }
 

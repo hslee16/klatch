@@ -206,13 +206,14 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Record that a watcher pointed at everything unread in the room, so it does not wake the caller for those
-    /// again. The messages stay unread, and `wait` and `read` still see them.
-    pub fn wake_mark(&self, who: &Principal, room: &str) -> Result<()> {
+    /// again. The messages stay unread, and `wait` and `read` still see them. False when there was nothing left to
+    /// record: another watcher of the same member got there first, so this one has nothing new to say (#3180).
+    pub fn wake_mark(&self, who: &Principal, room: &str) -> Result<bool> {
         self.admit(who, room, Operation::read(room, false))?;
         // a librarian writes no position and refreshes no presence (#750); nor is one written for a room that was
         // never made (#2339)
         if self.is_new_room(room)? || self.is_librarian(&who.member)? {
-            return Ok(());
+            return Ok(true);
         }
         self.check_seat(who, (room, "read"))?;
         let now = self.now();
@@ -226,16 +227,15 @@ impl<S: Store> Gateway<S> {
                     .map(|q| q.seq),
             )
             .collect();
-        if !told.is_empty() {
-            self.store.mark_told(room, &who.member, &told, 2)?;
-        }
+        let told = !told.is_empty() && self.store.mark_told(room, &who.member, &told, 2)?;
         let unread = self.store.wake_poll(Seat::new(room, &who.member), now)?;
-        match unread.iter().map(|m| m.seq).max() {
+        let moved = match unread.iter().map(|m| m.seq).max() {
             Some(last) => self
                 .store
-                .wake_seen(Seat::new(room, &who.member), Seq(last), now),
-            None => Ok(()),
-        }
+                .wake_seen(Seat::new(room, &who.member), Seq(last), now)?,
+            None => false,
+        };
+        Ok(told || moved)
     }
 
     /// Record that a `wait` looked at the room up to `seq`; the messages stay unread.
