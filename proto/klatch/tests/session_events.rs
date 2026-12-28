@@ -39,6 +39,43 @@ fn session_prompt_prints_the_digest_as_plain_text() {
 }
 
 #[test]
+fn session_prompt_no_join_shows_the_digest_without_joining_the_lobby() {
+    let h = Home::new();
+    h.ok("b", &["join", "lobby"]);
+    let o = h.run("a", &["session", "prompt", "--no-join"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let who = h.ok("b", &["who", "lobby"]);
+    assert!(
+        !who.lines()
+            .any(|l| l.split_whitespace().next() == Some("a")),
+        "{who}"
+    );
+}
+
+#[test]
+fn session_end_takes_the_checkpoint_consent() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["claim", "lobby", "src/a.rs"]);
+    h.ok(
+        "a",
+        &[
+            "session",
+            "tool",
+            "edit",
+            "--path",
+            "src/a.rs",
+            "--checkpoint",
+        ],
+    );
+    let o = h.run("a", &["session", "end", "--checkpoint"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    h.ok("b", &["join", "lobby"]);
+    let tasks = h.ok("b", &["tasks", "lobby"]);
+    assert!(tasks.contains("machine checkpoint"), "{tasks}");
+}
+
+#[test]
 fn session_prompt_json_is_one_object_with_the_context() {
     let h = Home::new();
     h.ok("a", &["join", "lobby"]);
