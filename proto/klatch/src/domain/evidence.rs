@@ -5,7 +5,9 @@
 //! The levels, from what klatch already records and with no new collection:
 //! - `unverified`: no evidence; the name is only what the caller typed.
 //! - `evidenced`: klatch holds a session record for the member, made when it resolved the name from a harness session
-//!   (the registry record and the ancestry walk that says which harness session this is, #877, #880).
+//!   (the registry record and the ancestry walk that says which harness session this is, #877, #880). It is shown only
+//!   while that session is not known to have ended (#3270): not after `SessionEnd` wrote its status, and not where
+//!   `who --probe` finds the process gone. That is no proof of a live agent, since a caller can name a session.
 //! - `credentialed`: a human issued the member a credential (`klatch worker issue`), and it is live.
 
 /// How much identity evidence klatch holds for a member. Display only; grants nothing.
@@ -18,6 +20,16 @@ pub enum EvidenceLevel {
 }
 
 impl EvidenceLevel {
+    /// The level to show when the member's session is, or is not, known to have ended (#3270): a session record
+    /// is no evidence once it has; a credential does not depend on the session.
+    #[must_use]
+    pub fn unless_ended(self, ended: bool) -> Self {
+        match self {
+            Self::Evidenced if ended => Self::Unverified,
+            level => level,
+        }
+    }
+
     /// The word shown on `who`, the board and the wire.
     pub fn word(self) -> &'static str {
         match self {

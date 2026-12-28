@@ -144,7 +144,7 @@ pub fn render_who_json(members: &[MemberInfo], now: i64, all: bool, exited: &[St
             opt(m.mode.as_deref().map(flat)),
             opt(harness_text(m.harness_shown.as_deref())),
             opt(harness_text(m.declared_harness.as_deref())),
-            m.evidence.word()
+            m.evidence.unless_ended(exited.contains(&m.name)).word()
         ));
     }
     out
@@ -235,7 +235,10 @@ fn who_line(m: &MemberInfo, now: Now, exited: bool) -> String {
     if let Some(declared) = harness_text(m.declared_harness.as_deref()) {
         out.push_str(&format!("\tharness declared by credential: {declared}"));
     }
-    out.push_str(&format!("\tevidence: {}", m.evidence.word()));
+    out.push_str(&format!(
+        "\tevidence: {}",
+        m.evidence.unless_ended(exited).word()
+    ));
     out
 }
 
