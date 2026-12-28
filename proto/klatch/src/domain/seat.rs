@@ -1,8 +1,9 @@
 //! The seat model (#2771): a seat is a durable name that a session holds. This is the pure part: the record of a seat
 //! and the rule that settles a claim on it. The store keeps the record; no I/O here.
 
-/// How long a holder that has not been heard from still counts as alive (the lease of a harness with no process
-/// evidence): past it a holder is dead and a plain claim displaces it. Inside it a plain claim is refused.
+/// How long a holder that has not been heard from still counts as alive: past it a holder is dead and a plain claim
+/// displaces it, unless its process is still running (#3410; the caller renews such a holder before it claims, so this
+/// lease alone judges only a harness with no process evidence). Inside it a plain claim is refused.
 pub const SEAT_LEASE_SECS: i64 = 120;
 
 /// The kind of a seat. Only `persistent` is created by this slice; the others are stored words for later.

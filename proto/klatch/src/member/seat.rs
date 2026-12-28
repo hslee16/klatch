@@ -3,8 +3,10 @@
 
 use crate::domain::{
     ClaimMode, Error, KIND_DYNAMIC, RULE_CREDENTIAL, RULE_NOT_SPAWNED, RULE_RELEASED,
-    RULE_SUPERSEDED, SeatClaim, SeatOutcome, shown, valid_name, valid_session_id,
+    RULE_SUPERSEDED, SeatClaim, SeatOutcome, holder_alive, shown, valid_name, valid_session_id,
 };
+use crate::gateway::LeaseSource;
+use crate::harness::Verdict;
 use crate::store::Store;
 use anyhow::Result;
 
@@ -24,6 +26,39 @@ pub(crate) fn asked_dynamic() -> bool {
 /// `KLATCH_SEAT=ephemeral` keeps a typed name a shared, session-long one, as before.
 pub(crate) fn opted_out() -> bool {
     std::env::var("KLATCH_SEAT").is_ok_and(|v| v == "ephemeral")
+}
+
+/// A holder whose session process still runs is heard from now (#3410): an idle session runs no hook, so its lease
+/// lapses while it is still there. Called before a claim that could displace it; `running` is asked only about a
+/// holder that is not the claimant and whose lease has lapsed.
+pub(super) fn keep_running_holder(
+    store: &dyn Store,
+    name: &str,
+    claimant: &str,
+    now: i64,
+    running: &dyn Fn(&str) -> bool,
+) -> Result<()> {
+    let Some(seat) = store.seat_record(name)? else {
+        return Ok(());
+    };
+    let other = !seat.holder.is_empty() && seat.holder != claimant;
+    if other && !holder_alive(&seat, now) && running(&seat.holder) {
+        // the holder is not displaced here, so this only renews its lease
+        store.seat_superseded_by(name, &seat.holder, now)?;
+    }
+    Ok(())
+}
+
+/// Whether the harness registry shows the process of `session` still running. A session no record shows (another
+/// machine, a bot, a registry that moved) is judged by its lease alone, as before.
+pub(super) fn holder_running(session: &str, now: i64) -> bool {
+    let Some(home) = std::env::var_os("HOME") else {
+        return false;
+    };
+    let now_ms = u64::try_from(now).unwrap_or(0).saturating_mul(1000);
+    super::codex_harness::lease_source(std::path::Path::new(&home))
+        .observe(session, session, now_ms)
+        .is_some_and(|seen| seen.verdict != Verdict::Gone)
 }
 
 /// The refusal of a claim, with the words that say who has the seat and what to do.
@@ -207,6 +242,11 @@ pub fn run_claim(name: &str, takeover: bool, session: Option<String>) -> Result<
     let store = super::custody::open_store(&super::db_path()?)?;
     let at = super::now();
     let proves = proves_credential(&store, name, at);
+    if !takeover {
+        keep_running_holder(&store, name, &session, at, &|holder| {
+            holder_running(holder, at)
+        })?;
+    }
     let line = claim_cmd(&store, name, &session, takeover, proves, at)?;
     Ok(writeln_line(&mut std::io::stdout(), &line)?)
 }
@@ -370,5 +410,26 @@ mod tests {
         }
         assert!(s.seat_record("landing").unwrap().is_none());
         assert!(claim_cmd(&s, "landing", "ok.id:1", false, false, 2).is_ok());
+    }
+
+    #[test]
+    fn a_running_holder_is_kept_and_a_gone_one_is_displaced() {
+        let s = store();
+        at_hook(&s, "landing", "s1", (false, false), 10).unwrap();
+        keep_running_holder(&s, "landing", "s2", 1_000, &|h| h == "s1").unwrap();
+        let e = at_hook(&s, "landing", "s2", (false, false), 1_000).unwrap_err();
+        assert!(e.to_string().contains("held by session s1"), "{e}");
+        keep_running_holder(&s, "landing", "s2", 2_000, &|_| false).unwrap();
+        at_hook(&s, "landing", "s2", (false, false), 2_000).unwrap();
+    }
+
+    #[test]
+    fn the_process_is_asked_about_only_for_another_holder_past_its_lease() {
+        let s = store();
+        let never = |_: &str| -> bool { panic!("asked") };
+        keep_running_holder(&s, "landing", "s1", 10, &never).unwrap();
+        at_hook(&s, "landing", "s1", (false, false), 10).unwrap();
+        keep_running_holder(&s, "landing", "s1", 1_000, &never).unwrap();
+        keep_running_holder(&s, "landing", "s2", 20, &never).unwrap();
     }
 }

@@ -530,12 +530,18 @@ fn seat_ends_session(
     if !crate::domain::valid_name(name) || super::seat::opted_out() {
         return Ok(false);
     }
+    let at = now();
+    if !call.session_end {
+        super::seat::keep_running_holder(store, name, sid, at, &|holder| {
+            super::seat::holder_running(holder, at)
+        })?;
+    }
     let step = super::seat::at_hook_as(
         store,
         name,
         sid,
         (call.session_end, starts_session(input.value.as_ref())),
-        (super::seat::asked_dynamic(), now()),
+        (super::seat::asked_dynamic(), at),
     )?;
     Ok(step == super::seat::SeatStep::EndOnly)
 }
