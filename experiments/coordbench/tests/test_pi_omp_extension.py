@@ -375,6 +375,15 @@ class Shutdown(UnitBase):
         gone = lambda: subprocess.run(["pgrep", "-f", slow], capture_output=True).returncode != 0
         self.assertTrue(wait_for(gone, 30), "the detached release is still running")
 
+    def test_nothing_runs_after_a_quit(self):
+        """A harness can still fire a turn's end while it quits: nothing asks klatch or starts a watcher then (#3079)."""
+        ran = {"turn": {"toolResults": [{}]}, "end": {"hasUI": True}}
+        _, calls, _ = self.drive(dict(ran, shutdown={"reason": "quit"}), KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                 KLATCH_ROOM="team")
+        self.assertTrue(wait_for(lambda: any("SessionEnd" in c for c in lines(self.log))), lines(self.log))
+        time.sleep(1.5)
+        self.assertEqual(lines(self.log), ["hook --no-join --checkpoint --event SessionEnd"])
+
 
 @NEEDS_BIN
 class RealKlatch(UnitBase):
@@ -405,6 +414,24 @@ class RealKlatch(UnitBase):
         digest = subprocess.run([KLATCH_BIN, "hook", "--no-join"], env=dict(env, KLATCH_NAME="w1"), capture_output=True,
                                 text=True, input='{"hook_event_name":"UserPromptSubmit"}', timeout=60)
         self.assertIn("unread-mail-marker", digest.stdout)
+
+    def test_the_checkpoint_of_a_compaction_is_what_a_successor_reads(self):
+        env = self.klatch_env()
+
+        def klatch(*args, name):
+            return subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME=name), check=True, capture_output=True,
+                                  text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+
+        klatch("join", "team", name="w1")
+        klatch("post", "team", "working: parse the config", name="w1")
+        klatch("claim", "team", "src/a.rs", name="w1")
+        self.assertNotIn("src/a.rs", klatch("tasks", "team", name="w2"))
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"compact": True})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team",
+                                    FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("src/a.rs", klatch("tasks", "team", name="w2"))
 
     def test_a_stated_goal_brings_the_team_block_with_the_convention(self):
         env = self.klatch_env()

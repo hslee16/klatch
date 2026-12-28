@@ -15,6 +15,7 @@ import pidriver  # noqa: E402
 
 SERVER = os.path.join(os.path.dirname(HERE), "fake_model_server.py")
 FAKE = os.path.join(HERE, "fake_pi_harness.py")
+SOLUTION = os.path.join(os.path.dirname(HERE), "fixtures", "onefile", "reference", "onefile", "core.py")
 KLATCH_BIN = os.environ.get("KLATCH_BIN")
 NEEDS_BIN = unittest.skipUnless(KLATCH_BIN and os.path.exists(KLATCH_BIN or ""),
                                 "KLATCH_BIN is unset: build klatch (cargo build -p klatch --locked) and set KLATCH_BIN "
@@ -56,7 +57,9 @@ class Case(unittest.TestCase):
         url, server_pid = self.server(conversations)
         argv = ["--harness", more.pop("harness", "omp"), "--harness-bin", FAKE, "--arm", arm, "--base-url", url,
                 "--model", "fake-model", "--server-flags", "-c 8192 --parallel 4", "--run-dir", self.run_dir,
-                "--task", "Do your part.", "--workers", str(workers), "--server-pid", str(server_pid)]
+                "--workers", str(workers), "--server-pid", str(server_pid)]
+        if "fixture" not in more:
+            argv += ["--task", "Do your part."]
         for k, v in more.items():
             argv += ["--" + k.replace("_", "-"), str(v)]
         if arm != "B0":
@@ -114,6 +117,40 @@ class B0(Case):
         code, r = self.drive("B0", convs, workers=3, max_parallel=1)
         self.assertEqual(code, 0, r)
         self.assertNotIn("overlap", os.listdir(os.path.join(self.run_dir, "work")))
+
+
+class Fixtures(Case):
+    """A fixture's tasks and hidden check in the one shared tree (#3082)."""
+
+    def test_the_hidden_check_counts_the_units_passed_and_per_ktoken(self):
+        convs = [("You are w1.", [bash("cp %s onefile/core.py" % SOLUTION), DONE]), ("You are w2.", [DONE]),
+                 ("You are w3.", [DONE])]
+        code, r = self.drive("B0", convs, workers=3, fixture="onefile")
+        self.assertEqual(code, 0, r)
+        self.assertEqual(r["fixture"]["name"], "onefile")
+        self.assertEqual(len(r["fixture"]["checker_sha256"]), 64)
+        self.assertGreater(r["units_total"], 0)
+        self.assertEqual(r["units_completed"], r["units_total"], r["outcome_checks"])
+        self.assertAlmostEqual(r["units_per_ktoken"], r["units_total"] / (r["tokens_total"] / 1000.0))
+        self.assertIsNone(r["checker_error"])
+        self.assertIn("Add an option `timeout`", self.seen()[0]["argv"][-1] + self.seen()[1]["argv"][-1]
+                      + self.seen()[2]["argv"][-1])
+
+    def test_work_not_done_is_not_counted(self):
+        convs = [("You are w%d." % i, [DONE]) for i in (1, 2, 3)]
+        code, r = self.drive("B0", convs, workers=3, fixture="onefile")
+        self.assertEqual(code, 0, r)
+        self.assertLess(r["units_completed"], r["units_total"])
+
+    def test_the_worker_count_is_the_fixtures_task_count(self):
+        with self.assertRaises(SystemExit):
+            self.drive("B0", [], workers=2, fixture="onefile")
+        self.assertFalse(os.path.exists(self.run_dir))
+
+    def test_a_fixture_with_no_shared_tree_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.drive("B0", [], workers=3, fixture="chain")
+        self.assertFalse(os.path.exists(self.run_dir))
 
 
 class Canary(unittest.TestCase):

@@ -812,7 +812,12 @@ pid, status (`finished`, `failed`, `killed`, `timeout`, `not-started`) and token
 "ktoken"), never a price, and is not pooled with the Claude runs. `--max-parallel` caps the workers running at once,
 `--time-limit` and `--max-load` guard the cell, and each worker's process group is killed when it ends.
 
-Not built: `K-mcp`, pass or fail checking of units (so no `units_per_ktoken` yet), wiring into `run.py` and `report.py`.
+`--fixture NAME` in place of `--task` takes a fixture that has a shared tree (`onefile`): each worker gets one of its tasks,
+and after the cell the tree is committed and the hidden check runs on a clone of it. `record.json` then holds
+`units_total`, `units_completed` and `units_per_ktoken` (all null when the checker failed, `checker_error` says why), the
+fixture's digests and the checks.
+
+Not built: `K-mcp`, wiring into `run.py` and `report.py`.
 Tested only with scripted fake harness processes; the token fields follow Pi's documented `--mode json` output and have
 not been checked against a live `pi` or `omp` run.
 
