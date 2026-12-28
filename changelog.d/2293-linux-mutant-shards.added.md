@@ -1,0 +1,1 @@
+- `linux-mutants.yml` (started by hand) can run a module of `proto/scripts/mutants` in shards (`module`, `shards`, `max_parallel`), with cargo-mutants 27.1.0 (#2293).

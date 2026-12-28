@@ -5,6 +5,7 @@
 #   cargo install cargo-mutants --locked
 #
 #   proto/scripts/mutants --list                 the modules and how many mutants each has
+#   proto/scripts/mutants --globs MODULE         print the module's file globs (linux-mutants.yml reads them)
 #   proto/scripts/mutants MODULE...              run these modules, one after the other
 #   proto/scripts/mutants --file GLOB MODULE     only the files of the module that match GLOB (for a long module)
 #   proto/scripts/mutants --summary [MODULE...]  print the counts of the last run of each module (default: all)
@@ -54,7 +55,7 @@ module_files() {
 }
 modules="gateway-policy domain-security gateway-claims keys custody store-crypto store-claims archive"
 
-usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # counts from outcomes.json of a finished run
 summary_of() {
@@ -91,6 +92,9 @@ while [ $# -gt 0 ]; do
     -h | --help) usage; exit 0 ;;
     --list) command -v cargo-mutants > /dev/null 2>&1 || { echo "mutants: cargo-mutants is not installed (see the header)" >&2; exit 2; }; list_modules; exit 0 ;;
     --summary) want_summary=1 ;;
+    --globs) files="$(module_files "${2:-}")" || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
+      set -f # print the globs as they are, not the files they match here
+      for g in $files; do echo "**/$g"; done; exit 0 ;;
     --file) shift; only="${1:?--file needs a glob}"
       # cargo-mutants matches from the workspace root (klatch/src/...), so a bare src/... glob lists nothing (#1602)
       case "$only" in '**/'*) ;; *) only="**/$only" ;; esac ;;
