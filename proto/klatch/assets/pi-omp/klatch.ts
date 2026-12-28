@@ -162,6 +162,8 @@ export default function klatch(pi: any): void {
   // Only with a UI: a one-shot run or a subagent has no idle session to wake.
   let watcher: any;
   let wakes = 0;
+  // set by a quit: a turn end or compaction the harness still fires then asks klatch nothing and starts no watcher
+  let closed = false;
   const unwatch = (): void => {
     const child = watcher;
     watcher = undefined;
@@ -202,6 +204,7 @@ export default function klatch(pi: any): void {
   });
 
   pi.on("session_start", async (event: any, ctx: any) => {
+    closed = false;
     try {
       run(bin, ["join", room]);
       bindSession(ctx);
@@ -260,6 +263,7 @@ export default function klatch(pi: any): void {
 
   // After a compaction the model has forgotten what it claimed: write the machine checkpoint and tell it once.
   const afterCompaction = async () => {
+    if (closed) return;
     try {
       await records;
       // `--event Stop` is what makes this the checkpoint; without it `hook` prints the digest and marks the mail read,
@@ -284,6 +288,7 @@ export default function klatch(pi: any): void {
       const reason = event && event.reason;
       unwatch();
       if (reason !== undefined && reason !== "quit") return;
+      closed = true;
       const child = spawn(bin, SESSION_END_ARGS, { detached: true, stdio: ["pipe", "ignore", "ignore"], env: process.env });
       child.stdin.on("error", () => {});
       child.stdin.end("{}");
@@ -326,7 +331,7 @@ export default function klatch(pi: any): void {
 
   if (activity) {
     pi.on("tool_result", async () => {
-      record("PostToolUse");
+      if (!closed) record("PostToolUse");
     });
   }
 
@@ -344,6 +349,7 @@ export default function klatch(pi: any): void {
   // The end of the run of one prompt. Waiting here delays no tool call, and lets the record out before a one-shot run ends.
   pi.on("agent_end", async (_event: any, ctx: any) => {
     inTurn = false;
+    if (closed) return;
     record("Stop");
     showOwed(ctx);
     watch(ctx);
@@ -354,6 +360,7 @@ export default function klatch(pi: any): void {
   // goes on), the digest is queued as a steering message. After the last turn nothing is queued (that would start another
   // model call); the next prompt picks the mail up above.
   pi.on("turn_end", async (event: any) => {
+    if (closed) return;
     try {
       if (!Array.isArray(event && event.toolResults) || event.toolResults.length === 0) return;
       const text = mail();
