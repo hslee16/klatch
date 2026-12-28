@@ -24,35 +24,31 @@ def page():
         return f.read()
 
 
+# the approved wording; a reword edits this list
+WORDS = {
+    "page": (page, [
+        r"X-Forwarded-For", r"X-Klatch-Member", r"(?i)ignored", r"(?i)worker credential",
+        r"#157", r"#161", r"#108", r"#110",
+        r"(?i)same host", r"(?i)plaintext hop between hosts is refused|never a plaintext hop between hosts",
+        *(rf"(?i){tool}[^\n]*not run|not run[^\n]*{tool}" for tool in ("ssh", "stunnel")),
+    ]),
+}
+
+
 class BehindATunnelDoc(unittest.TestCase):
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
+
     def test_every_klatch_server_listen_address_is_loopback(self):
         text = page()
         listens = re.findall(r"klatch-server\s+http[^\n`]*--listen\s+(\S+)", text)
         self.assertTrue(listens, "the page shows how to start the listener")
         for addr in listens:
             self.assertRegex(addr, r"^(127\.0\.0\.1|\[::1\]):", addr)
-
-    def test_identity_is_the_credential_and_forwarded_headers_are_ignored(self):
-        text = page()
-        self.assertIn("X-Forwarded-For", text)
-        self.assertRegex(text, r"(?i)ignored")
-        self.assertRegex(text, r"(?i)worker credential")
-        self.assertIn("X-Klatch-Member", text)
-
-    def test_the_open_prerequisites_are_named(self):
-        text = page()
-        for ticket in ("#157", "#161", "#108", "#110"):
-            self.assertIn(ticket, text)
-
-    def test_a_plaintext_hop_is_allowed_on_one_host_only(self):
-        text = page()
-        self.assertRegex(text, r"(?i)same host")
-        self.assertRegex(text, r"(?i)plaintext hop between hosts is refused|never a plaintext hop between hosts")
-
-    def test_nothing_was_run_and_the_page_says_so(self):
-        text = page()
-        for tool in ("ssh", "stunnel"):
-            self.assertRegex(text, rf"(?i){tool}[^\n]*not run|not run[^\n]*{tool}")
 
     def test_the_files_it_points_at_exist(self):
         text = page()

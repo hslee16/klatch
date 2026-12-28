@@ -45,7 +45,23 @@ def klatch_lines(text):
     return out
 
 
+# the approved wording; a reword edits this list
+WORDS = {
+    "page": (page, [
+        r"#414", r"(?i)not run", r"Claude Squad", r"Conductor", r"Orchestrator\.inc", r"Agent Swarm",
+        r"(?i)outside (any|an) (coding-)?agent session|your own terminal",
+    ]),
+}
+
+
 class OwnLaunchersDoc(unittest.TestCase):
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
+
     def test_each_make_klatch_command_is_one_the_ci_demo_runs(self):
         with open(DEMO, encoding="utf-8") as f:
             demo = f.read()
@@ -87,16 +103,6 @@ class OwnLaunchersDoc(unittest.TestCase):
             for flag in flags:
                 self.assertIn(flag, header, script + " " + flag)
                 self.assertIn(flag, text, script + " " + flag)
-
-    def test_third_party_orchestrators_are_still_not_run_and_point_at_414(self):
-        text = page()
-        self.assertIn("#414", text)
-        self.assertRegex(text, r"(?i)not run")
-        for tool in ("Claude Squad", "Conductor", "Orchestrator.inc", "Agent Swarm"):
-            self.assertIn(tool, text)
-
-    def test_a_launcher_never_runs_inside_an_agent_session_is_stated(self):
-        self.assertRegex(page(), r"(?i)outside (any|an) (coding-)?agent session|your own terminal")
 
     def test_the_files_it_points_at_exist(self):
         for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", page()):

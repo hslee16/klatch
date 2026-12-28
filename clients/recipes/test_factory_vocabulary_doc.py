@@ -46,7 +46,29 @@ def rows():
     return out
 
 
+def flat():
+    return " ".join(section().split())
+
+
+# the approved wording, one list per place it has to be; a reword edits this list
+WORDS = {
+    "section": (flat, [
+        r"(?i)a line is not a run", r"(?i)tracker item id is the anchor", r"(?i)no new wire surface", r"klatch run create",
+        *(r"(?i)\b%ss?\b" % o for o in OBJECTS),
+    ]),
+    # the page outside the glossary uses `worker` and `run` as the glossary defines them: a run is bounded (create, end)
+    "outside the glossary": (lambda: read(FACTORY).replace(section(), ""), [r"klatch run create", r"klatch run end"]),
+}
+
+
 class FactoryVocabulary(unittest.TestCase):
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
+
     def test_one_row_per_term_and_no_other(self):
         self.assertEqual(sorted(rows()), sorted(TERMS))
 
@@ -56,30 +78,9 @@ class FactoryVocabulary(unittest.TestCase):
             mapped = " ".join(cells[1:]).lower()
             self.assertTrue(any(re.search(r"\b%ss?\b" % o, mapped) for o in OBJECTS) or "outside" in mapped, term)
 
-    def test_each_object_is_used_somewhere(self):
-        text = section().lower()
-        for o in OBJECTS:
-            self.assertRegex(text, r"\b%ss?\b" % o, o)
-
-    def test_a_line_is_not_a_run(self):
-        self.assertRegex(" ".join(section().split()), r"(?i)a line is not a run")
-
-    def test_the_tracker_item_id_is_the_anchor(self):
-        self.assertRegex(" ".join(section().split()), r"(?i)tracker item id is the anchor")
-
     def test_it_is_factory_neutral(self):
         for name in ("Orchestrator", "Gumloop", "Linear", "Slack", "Cursor", "Devin"):
             self.assertNotIn(name, section(), name)
-
-    def test_no_wire_change_is_claimed_or_needed(self):
-        self.assertIn("no new wire surface", " ".join(section().split()).lower())
-
-    def test_the_other_terms_of_factory_md_agree(self):
-        # the page outside the glossary uses `worker` and `run` as the glossary defines them: a run is bounded (create, end)
-        outside = read(FACTORY).replace(section(), "")
-        self.assertIn("klatch run create", outside)
-        self.assertIn("klatch run end", outside)
-        self.assertRegex(section(), r"klatch run create")
 
     def test_cited_commands_exist_in_the_cli_source(self):
         src = ""

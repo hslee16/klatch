@@ -46,12 +46,46 @@ def sections():
     return {k: "\n".join(v) for k, v in out.items()}
 
 
+def run_record():
+    with open(os.path.join(ROOT, "RESEARCH-NOTES.md"), encoding="utf-8") as f:
+        m = re.search(r"(?ms)^## 58\. .*?(?=^## \d+\. |\Z)", f.read())
+    assert m, "RESEARCH-NOTES.md has no section 58"
+    return " ".join(m.group(0).split()).lower()
+
+
+def run_tool():
+    return " ".join(sections()["Orchestrator.inc"].split()).lower()
+
+
+# the approved wording, one list per place it has to be; a reword edits this list
+WORDS = {
+    # the recorded run behind every tool marked run
+    "RESEARCH-NOTES section 58": (run_record, [
+        r"orchestrator\.inc", r"d1222682", r"tmux", r"platform\.claude\.com", r"first-run", r"revoked", r"not verified",
+        r"one worker", r"cost",
+    ]),
+    "the run tool's section": (run_tool, [
+        r"recipe", r"tmux", r"platform\.claude\.com", r"wrapper", r"klatch init --scope user", r"revoked", r"not verified",
+        r"research-notes\.md` section 58", r"one worker", r"first-run",
+    ]),
+    "page": (page, [r"How to verify", r"#414"]),
+}
+
+
 class OrchestratorsPage(unittest.TestCase):
-    def test_every_tool_has_a_section_with_a_status_line(self):
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
+
+    def test_every_tool_has_a_section_with_a_status_and_a_source(self):
         found = sections()
         for tool in TOOLS:
             self.assertIn(tool, found, f"no section for {tool}")
             self.assertRegex(found[tool], r"(?m)^Status: (run|not run)\b", tool)
+            self.assertRegex(found[tool], r"(?m)^Source: ", tool)  # where its claims come from
 
     def test_no_tool_is_claimed_to_have_been_run_without_a_recorded_run(self):
         for tool in TOOLS:
@@ -59,21 +93,6 @@ class OrchestratorsPage(unittest.TestCase):
                 self.assertRegex(sections()[tool], r"(?m)^Status: run, partial\b", tool)
             else:
                 self.assertRegex(sections()[tool], r"(?m)^Status: not run\b", tool)
-
-    def test_a_recorded_run_exists_for_every_tool_marked_run(self):
-        notes = open(os.path.join(ROOT, "RESEARCH-NOTES.md"), encoding="utf-8").read()
-        m = re.search(r"(?ms)^## 58\. .*?(?=^## \d+\. |\Z)", notes)
-        self.assertIsNotNone(m, "RESEARCH-NOTES.md has no section 58")
-        body = " ".join(m.group(0).split()).lower()
-        for w in ("orchestrator.inc", "d1222682", "tmux", "platform.claude.com", "first-run", "revoked", "not verified",
-                  "one worker", "cost"):
-            self.assertIn(w, body, w)
-
-    def test_the_run_tool_section_has_the_recipe_and_the_findings(self):
-        text = " ".join(sections()["Orchestrator.inc"].split()).lower()
-        for w in ("recipe", "tmux", "platform.claude.com", "wrapper", "klatch init --scope user", "revoked",
-                  "not verified", "research-notes.md` section 58", "one worker", "first-run"):
-            self.assertIn(w, text, w)
 
     def test_no_third_party_version_or_flag_is_stated(self):
         text = page()
@@ -96,15 +115,6 @@ class OrchestratorsPage(unittest.TestCase):
         table = [l for l in page().splitlines() if l.startswith("|")]
         for tool in TOOLS:
             self.assertTrue(any(l.startswith(f"| {tool} ") for l in table), tool)
-
-    def test_each_tool_section_says_where_its_claims_come_from(self):
-        for tool in TOOLS:
-            self.assertRegex(sections()[tool], r"(?m)^Source: ", tool)
-
-    def test_the_page_says_how_to_verify_a_tool_and_what_to_report(self):
-        text = page()
-        self.assertIn("How to verify", text)
-        self.assertIn("#414", text)
 
 
 if __name__ == "__main__":
