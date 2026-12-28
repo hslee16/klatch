@@ -353,6 +353,9 @@ enum Cmd {
             conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "wake_inbox", "no_wake_inbox", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
         )]
         uninstall: bool,
+        /// With --harness: install even though the pi or omp on PATH is a version the extension was not tested on
+        #[arg(long, requires = "harness", conflicts_with = "uninstall")]
+        force: bool,
     },
     /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, wake-inbox, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
     /// later; edits only klatch's own hook entries, after a diff and a yes
@@ -730,6 +733,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             name,
             print,
             uninstall,
+            force,
         } => run_init(&init::Options {
             harness,
             extension_dir,
@@ -754,6 +758,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 no_ensure_receivers,
             ),
             uninstall,
+            force,
             codex: cli.who.codex,
             channel: channel.map(|scope| init::channel::Request {
                 scope,

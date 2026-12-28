@@ -25,9 +25,10 @@ pub(super) fn parse(text: &str) -> Option<(u32, u32, u32)> {
     parts.next().is_none().then_some(v)
 }
 
-/// The version of the `claude` on `PATH`, if there is one and it answers in time.
-fn installed() -> Option<String> {
-    let mut child = Command::new("claude")
+/// What `program --version` says, if the program is there and succeeds in time. The caller names the program, so that the
+/// program-start guard sees each name where it is written.
+pub(crate) fn asked(mut program: Command) -> Option<String> {
+    let mut child = program
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -54,7 +55,7 @@ fn installed() -> Option<String> {
 
 /// Err with the reason when the `claude` on `PATH` is older than the inbox wake needs.
 pub(super) fn check() -> Result<(), String> {
-    let Some(text) = installed() else {
+    let Some(text) = asked(Command::new("claude")) else {
         return Ok(());
     };
     match parse(&text) {
