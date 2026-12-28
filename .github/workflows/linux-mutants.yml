@@ -5,6 +5,8 @@ name: Linux mutants
 # runs a module of proto/scripts/mutants (the security modules; #2293, owner decision 2026-12-27), split into shards of
 # one job each, against the library's unit tests with nextest. Its numbers are Linux numbers: label them so. A survivor
 # of the library tests may be caught by an integration test, so run it again on the whole suite before writing a test.
+# `-f only=N` runs one shard of the module alone, and the live log names each mutant as it starts (#3444): a runner that is
+# lost takes its log with it, so watch the job while it runs.
 # Without `module` it does what it was made for:
 # cargo-mutants on keys::linux (proto/klatch/src/keys/linux.rs) on Linux (#1602 item 2; follows #723). That file is not
 # compiled on macOS, so its mutation survivors cannot be found on a developer laptop. Run by hand; it is not on pull
@@ -43,6 +45,10 @@ on:
         description: 'With module: split its mutants into this many jobs (1 to 20; about 100 mutants a job)'
         type: string
         default: '1'
+      only:
+        description: 'With module: run only this shard (0 to shards - 1), e.g. to repeat one that lost its runner'
+        type: string
+        default: ''
       max_parallel:
         description: 'With module: jobs of this run at one time (1 to 4), so pull request checks keep their runners'
         type: string
@@ -68,12 +74,19 @@ jobs:
           MODULE: ${{ inputs.module }}
           SHARDS: ${{ inputs.shards }}
           PARALLEL: ${{ inputs.max_parallel }}
+          ONLY: ${{ inputs.only }}
         run: |
           case "$SHARDS" in [1-9] | 1[0-9] | 20) ;; *) echo "shards must be 1 to 20, got: $SHARDS" >&2; exit 2 ;; esac
           case "$PARALLEL" in [1-4]) ;; *) echo "max_parallel must be 1 to 4, got: $PARALLEL" >&2; exit 2 ;; esac
           [ -n "$MODULE" ] || SHARDS=1
+          list="$(seq 0 $((SHARDS - 1)) | jq -cs .)"
+          if [ -n "$ONLY" ]; then
+            case "$ONLY" in [0-9] | 1[0-9]) ;; *) echo "only must be a shard number, got: $ONLY" >&2; exit 2 ;; esac
+            [ "$ONLY" -lt "$SHARDS" ] || { echo "only must be below shards ($SHARDS), got: $ONLY" >&2; exit 2; }
+            list="[$ONLY]"
+          fi
           {
-            echo "shard=$(seq 0 $((SHARDS - 1)) | jq -cs .)"
+            echo "shard=$list"
             echo "shards=$SHARDS"
             echo "parallel=$PARALLEL"
           } >> "$GITHUB_OUTPUT"
@@ -154,6 +167,9 @@ jobs:
           # refuses a long one (unix socket path limit, #778)
           KLATCH_KEY_DIR: ${{ runner.temp }}/keys
           TMPDIR: /tmp/klm
+          # a mutant can make a test allocate without end, which takes the runner with it (#3444); 2 GiB of data a test
+          # process (the build is not limited: cargo uses the runner only to run test binaries)
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'prlimit --data=2147483648 --'
         run: |
           mkdir -p "$KLATCH_KEY_DIR" "$TMPDIR"
           # exit 2 (survivors) and 3 (timeouts) are the result, not a failure; 1 is a usage error, 4 a baseline failure
@@ -165,7 +181,10 @@ jobs:
           rc=0
           if [ -n "$MODULE" ]; then
             # the recipe of the macOS runs (#2293): library tests with nextest, one slice of the module per job
-            cargo mutants "${args[@]}" --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice --cargo-test-arg=--lib || rc=$?
+            # the live log names each mutant as it starts (#3444)
+            cargo mutants "${args[@]}" -L debug --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice --cargo-test-arg=--lib 2>&1 \
+              | ../scripts/mutants --names
+            rc=${PIPESTATUS[0]}
           else
             # --lib limits every cargo call to the library (the build too); the filter after -- goes to cargo test.
             # $TESTS is left unquoted on purpose (empty means no filter); the check step allows only A-Za-z0-9_: in it

@@ -1,0 +1,1 @@
+- `experiments/wake/trial.sh` ends its tmux session however it ends, also when killed (#3443).
