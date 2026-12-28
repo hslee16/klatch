@@ -148,6 +148,35 @@ impl<S: Store> Gateway<S> {
         })
     }
 
+    /// The person's own `directive:` to `room` (#3063): posted as the human (`HUMAN_CLOSER`), verified, because the
+    /// terminal proved who typed it. A floor act, so no agent can give it. The audit row names the room and the
+    /// number, never the text.
+    pub fn admin_directive(&self, who: &Principal, room: &str, text: &str) -> Result<()> {
+        check_room(room)?;
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(Error::Invalid("a directive needs a text".into()));
+        }
+        let body = format!("{} {text}", crate::domain::DIRECTIVE_PREFIX);
+        self.check_post_size(&body)?;
+        self.administer(who, ("directive", room), |now| {
+            let label = self.room_label(room)?;
+            let message = NewMessage::new(
+                (room, crate::domain::HUMAN_CLOSER),
+                crate::domain::Attribution::Verified,
+                &label,
+                &body,
+            );
+            let posted = self.store.post_as(&message, now)?;
+            // as for the human's close: the post marks its sender present, and the human is no member
+            self.store
+                .remove_member(room, crate::domain::HUMAN_CLOSER, now)?;
+            self.notifier
+                .posted(room, posted.seq, crate::domain::HUMAN_CLOSER);
+            Ok(format!("message #{}", posted.seq))
+        })
+    }
+
     /// Lift a removal.
     pub fn admin_allow_member(&self, who: &Principal, room: &str, member: &str) -> Result<()> {
         if room != "*" {

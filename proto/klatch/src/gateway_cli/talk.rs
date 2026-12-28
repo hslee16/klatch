@@ -331,6 +331,7 @@ pub(super) fn domain_message(m: crate::client::Message) -> Message {
         kind: m.kind,
         payload: m.payload,
         advisory: m.advisory,
+        directive: m.directive,
         scope: m.scope,
         refs: m.refs.iter().map(ask_ref).collect(),
     }
@@ -340,11 +341,12 @@ pub(super) fn domain_message(m: crate::client::Message) -> Message {
 pub(super) fn row(m: crate::client::Message) -> String {
     let m = domain_message(m);
     format!(
-        "[{} {} {}] {}{}{}{}",
+        "[{} {} {}] {}{}{}{}{}",
         m.seq,
         m.ts,
         safe_line(&m.sender_label()),
         crate::domain::body_flat(&m.body),
+        m.reply_mark(),
         m.scope_mark(),
         m.refs_mark(),
         m.handoff_mark()

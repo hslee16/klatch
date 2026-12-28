@@ -13,6 +13,7 @@ fn msg(sender: &str, body: &str) -> Message {
         kind: None,
         payload: None,
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }

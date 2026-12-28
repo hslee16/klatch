@@ -19,6 +19,8 @@ pub trait Admin {
     fn admin_release_claim(&self, room: &str, path: &str) -> Result<()>;
     /// End ask `n` of `room` as the human's close (#1725), through the one close fold.
     fn admin_close_ask(&self, room: &str, n: i64) -> Result<()>;
+    /// The person's own `directive:` to `room` (#3063).
+    fn admin_directive(&self, room: &str, text: &str) -> Result<()>;
     fn admin_audit(&self, limit: usize) -> Result<Vec<crate::domain::AuditRecord>>;
     /// The latest acts without the operational `forwarded-ignored` note and the count of those left out (`only: None`),
     /// or only the rows of one action (#1490).
@@ -57,6 +59,9 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Admin for Direct<S, G> {
     fn admin_close_ask(&self, room: &str, n: i64) -> Result<()> {
         self.gateway.admin_close_ask(&self.principal, room, n)
     }
+    fn admin_directive(&self, room: &str, text: &str) -> Result<()> {
+        self.gateway.admin_directive(&self.principal, room, text)
+    }
     fn admin_audit(&self, limit: usize) -> Result<Vec<crate::domain::AuditRecord>> {
         self.gateway.admin_audit(&self.principal, limit)
     }
@@ -89,6 +94,7 @@ impl Admin for SharedTransport {
         admin_allow_member(room: &str, member: &str) -> Result<()>;
         admin_release_claim(room: &str, path: &str) -> Result<()>;
         admin_close_ask(room: &str, n: i64) -> Result<()>;
+        admin_directive(room: &str, text: &str) -> Result<()>;
         admin_audit(limit: usize) -> Result<Vec<crate::domain::AuditRecord>>;
         admin_audit_page(limit: usize, only: Option<&str>) -> Result<crate::store::AuditPage>;
         admin_run_create(run: &str) -> Result<()>;

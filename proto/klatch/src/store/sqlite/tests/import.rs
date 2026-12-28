@@ -17,6 +17,7 @@ fn source_message(id: &str, seq: i64, ts: i64) -> Message {
         kind: Some("handoff".to_string()),
         payload: Some("opaque".to_string()),
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }

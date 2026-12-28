@@ -162,6 +162,7 @@ fn messages(log: &[(&str, u64, &str)]) -> Vec<Message> {
             kind: None,
             payload: None,
             advisory: false,
+            directive: false,
             scope: None,
             refs: Vec::new(),
         })

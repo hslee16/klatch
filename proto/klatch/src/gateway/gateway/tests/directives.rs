@@ -75,3 +75,50 @@ fn a_directive_of_an_ordinary_member_is_an_ordinary_message() {
         Importance::Rest
     );
 }
+
+fn line_of(g: &Gateway<SpyStore>, who: &Principal, seq: i64) -> String {
+    let all = g.read(who, "r", false).unwrap();
+    let m = all.into_iter().find(|m| m.seq == seq).unwrap();
+    m.reply_mark()
+}
+
+#[test]
+fn a_delivered_directive_carries_its_own_reply_line() {
+    let g = team();
+    g.post(&lead(), "r", "directive: stop pushing to main")
+        .unwrap(); // 1
+    g.post(&bob(), "r", "directive: stop everything").unwrap(); // 2
+    assert_eq!(
+        line_of(&g, &alice(), 1),
+        " [reply `ack #1` or `declined #1: <why>`]"
+    );
+    assert_eq!(line_of(&g, &alice(), 2), "");
+}
+
+#[test]
+fn a_directive_of_the_person_at_the_terminal_counts() {
+    let g = team();
+    g.admin_directive(&admin(), "r", "stop pushing to main")
+        .unwrap(); // 1
+    assert_eq!(class_of(&g, &alice(), 1), Importance::Ask);
+    assert!(line_of(&g, &alice(), 1).contains("ack #1"));
+    g.post(&alice(), "r", "ack #1").unwrap();
+    let text = board_text(&g);
+    assert!(text.contains("#1 admin"), "{text}");
+    assert!(text.contains("1 of 4 acknowledged"), "{text}");
+    // the person is no member of the room
+    assert!(
+        !g.board(&alice(), "r")
+            .unwrap()
+            .members
+            .iter()
+            .any(|m| m.name == "admin")
+    );
+}
+
+#[test]
+fn only_the_person_can_give_the_persons_directive() {
+    assert!(crate::gateway::guard::is_floor_act("directive"));
+    let g = team();
+    assert!(g.admin_directive(&admin(), "r", "  ").is_err());
+}

@@ -66,6 +66,10 @@ fn rooms(t: &dyn Transport, act: RoomAct) -> Result<()> {
             t.admin_close_ask(&room, n)?;
             println!("ask #{n} in {room} is closed by you (closed #{n} unresolved)");
         }
+        RoomAct::Directive { room, text } => {
+            t.admin_directive(&room, &text)?;
+            println!("your directive is in {room}; `klatch board` counts the answers");
+        }
         RoomAct::CanaryRetire { room } => {
             t.admin_retire_canary(&room)?;
             println!("the canary of {room} is retired");

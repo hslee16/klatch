@@ -326,6 +326,7 @@ impl Client {
                 kind,
                 payload,
                 advisory,
+                directive,
                 scope,
                 refs,
                 ..
@@ -340,6 +341,7 @@ impl Client {
                 kind,
                 payload,
                 advisory,
+                directive,
                 scope,
                 refs,
             }),

@@ -30,6 +30,10 @@ Error: no admin passphrase is set; run `klatch admin init-passphrase` at a termi
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)
 
+### $ klatch admin directive r stop
+Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
+(ended: refused)
+
 ### $ klatch admin label r private
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)

@@ -20,7 +20,7 @@ mod queue;
 mod tasks;
 
 use crate::domain::{OpenAsk, flat};
-pub use directives::{DIRECTIVE_PREFIX, DIRECTIVE_WORDS, Directive, directives};
+pub use directives::{DIRECTIVE_PREFIX, DIRECTIVE_WORDS, Directive, directives, is_directive};
 pub use goal_lint::{goal_shapes, lint_goal};
 pub use goal_path::{
     GoalTimes, Link, PartTimes, PathReport, critical_path, goal_times, render_path,
