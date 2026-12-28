@@ -182,6 +182,11 @@ To run the gate automatically before every push, opt in with
 
 ### Measuring the gate and CI (#3105)
 
+**What a skip could have let through.** `proto/scripts/ci-replay` applies the current `gate-scope` rules to the last 100
+merged pull requests and prints how many would skip each part, the red runs on `main` by job, and every push to `main`
+whose pull request would have skipped the job that failed (read only, REST calls). A red nightly run names no suite, so it
+is listed with that week's skipping pull requests for a person to read (#3114).
+
 `GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104). `GATE_CHECK_TIMES=<file>` appends one tab separated line per release and shell check (step 11 and the checks of the later steps that run through the watchdog): the seconds, the exit status, the load and the command, so the largest block of the gate can be read check by check (#3105, #3125). The eight largest independent script tests of that step run two at a time, in four pairs, each through the same watchdog; everything else stays serial, so at most two checks run at once (#3125).
 
 CI numbers come from the REST API only (never GraphQL). Wall time of the `CI` workflow on pull requests (median and 90th percentile, in seconds, over the last 100 completed runs):

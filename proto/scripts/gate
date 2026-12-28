@@ -408,6 +408,7 @@ repo_checks() {
     && check_together "tool_check proto/scripts/test-gh-watch-supervise.sh" "tool_check proto/scripts/test-integrator-batch.sh" \
     && tool_check proto/scripts/test-lowload.sh \
     && tool_check proto/scripts/test-gate-scope.sh \
+    && tool_check proto/scripts/test-ci-replay.sh \
     && tool_check proto/scripts/test-build-slot.sh \
     && tool_check proto/scripts/test-prune-worktrees.sh \
     && tool_check proto/scripts/test-codescene-components.sh \
