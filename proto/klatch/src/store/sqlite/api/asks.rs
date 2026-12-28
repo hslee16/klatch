@@ -222,15 +222,16 @@ impl AskStore for SqliteStore {
         )
     }
 
-    fn mark_told(&self, room: &str, member: &str, seqs: &[i64], bit: i64) -> Result<()> {
+    fn mark_told(&self, room: &str, member: &str, seqs: &[i64], bit: i64) -> Result<bool> {
         self.immediate(|| {
+            let mut first = 0;
             for seq in seqs {
-                self.exec(
-                    "UPDATE ask_routes SET told = told | ?4 WHERE room=?1 AND member=?2 AND seq=?3",
+                first += self.exec(
+                    "UPDATE ask_routes SET told = told | ?4 WHERE room=?1 AND member=?2 AND seq=?3 AND told & ?4 = 0",
                     params![room, member, seq, bit],
                 )?;
             }
-            Ok(())
+            Ok(first > 0)
         })
     }
 

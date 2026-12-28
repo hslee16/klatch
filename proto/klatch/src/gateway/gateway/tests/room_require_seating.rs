@@ -58,7 +58,7 @@ const SEATS: &[(&str, &str, Act)] = &[
     ("wake_summary", "read", |g| {
         g.wake_summary(&bob(), "r").map(drop)
     }),
-    ("wake_mark", "read", |g| g.wake_mark(&bob(), "r")),
+    ("wake_mark", "read", |g| g.wake_mark(&bob(), "r").map(drop)),
     ("outside_view", "read", |g| {
         g.outside_view(&bob(), "r").map(drop)
     }),

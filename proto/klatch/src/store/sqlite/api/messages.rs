@@ -151,12 +151,15 @@ impl MessageStore for SqliteStore {
         self.do_wake_poll(at.room, at.member, now)
     }
 
-    fn wake_seen(&self, at: Seat, seq: Seq, now: i64) -> Result<()> {
-        self.update_member(
-            (at.room, at.member, now),
-            "UPDATE members SET wake_seq=MAX(wake_seq,?3) WHERE room=?1 AND name=?2",
-            &seq.0,
-        )
+    fn wake_seen(&self, at: Seat, seq: Seq, now: i64) -> Result<bool> {
+        self.immediate(|| {
+            self.touch(at.room, at.member, now)?;
+            let moved = self.exec(
+                "UPDATE members SET wake_seq=?3 WHERE room=?1 AND name=?2 AND wake_seq<?3",
+                params![at.room, at.member, seq.0],
+            )?;
+            Ok(moved > 0)
+        })
     }
 
     fn hook_read(&self, at: Seat, now: i64) -> Result<Vec<Message>> {

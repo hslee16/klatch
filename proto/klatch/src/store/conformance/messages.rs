@@ -411,8 +411,10 @@ pub fn wake_seen_only_moves_forward_and_a_read_hides_what_it_read_from_a_wake<S:
     s.join("r", "alice", 1).unwrap();
     s.post(Seat::new("r", "bob"), "one", 2).unwrap();
     s.post(Seat::new("r", "bob"), "two", 3).unwrap();
-    s.wake_seen(Seat::new("r", "alice"), Seq(2), 4).unwrap();
-    s.wake_seen(Seat::new("r", "alice"), Seq(1), 5).unwrap();
+    assert!(s.wake_seen(Seat::new("r", "alice"), Seq(2), 4).unwrap());
+    // behind or at the position claims nothing (#3180)
+    assert!(!s.wake_seen(Seat::new("r", "alice"), Seq(1), 5).unwrap());
+    assert!(!s.wake_seen(Seat::new("r", "alice"), Seq(2), 5).unwrap());
     assert!(s.wake_poll(Seat::new("r", "alice"), 6).unwrap().is_empty());
     s.post(Seat::new("r", "bob"), "three", 7).unwrap();
     s.read(Seat::new("r", "alice"), true, 8).unwrap();
