@@ -1,6 +1,7 @@
 //! The claim and ask parts of the spy store.
 
 use super::*;
+use crate::domain::AskClaimants;
 
 impl ClaimStore for SpyStore {
     fn record_claim_finished(&self, room: &str, owner: &str, now: i64) -> Result<()> {
@@ -28,6 +29,11 @@ impl ClaimStore for SpyStore {
 
     fn note_passive_failure(&self, now: i64) {
         self.inner.note_passive_failure(now);
+    }
+
+    fn ask_claimants(&self, room: &str) -> Result<AskClaimants> {
+        self.gate()?;
+        self.inner.ask_claimants(room)
     }
 
     fn release(&self, room: &str, owner: &str, path: &str) -> Result<()> {

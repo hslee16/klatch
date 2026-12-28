@@ -2,7 +2,7 @@
 //! is remembered in a table so the same ask is not reported twice.
 
 use super::SqliteStore;
-use crate::domain::{OpenAsk, Result};
+use crate::domain::{AskClaimants, OpenAsk, Result};
 use crate::store::Seat;
 use rusqlite::params;
 
@@ -139,6 +139,25 @@ impl SqliteStore {
             }
         }
         Ok(fresh)
+    }
+
+    pub(super) fn do_ask_claimants(&self, room: &str) -> Result<AskClaimants> {
+        let unrecorded_to = self
+            .optional(
+                "SELECT seq FROM ask_claim_cutoffs WHERE room=?1",
+                params![room],
+                |r| r.get(0),
+            )?
+            .unwrap_or(0);
+        let claims = self.rows(
+            "SELECT seq,owner,since FROM ask_claimants WHERE room=?1",
+            params![room],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        Ok(AskClaimants {
+            unrecorded_to,
+            claims,
+        })
     }
 
     /// The holder and expiry of an ask's lease, if it has one.

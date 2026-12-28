@@ -2,7 +2,7 @@
 
 use super::super::SqliteStore;
 use super::super::claim_events::ClaimKey;
-use crate::domain::{Claim, ClaimChanges, PassiveTaken, ReleaseNote, Result};
+use crate::domain::{AskClaimants, Claim, ClaimChanges, PassiveTaken, ReleaseNote, Result};
 use crate::store::ClaimStore;
 use crate::store::{ClaimRequest, Release};
 use rusqlite::params;
@@ -48,6 +48,10 @@ impl ClaimStore for SqliteStore {
                 waited: None,
             },
         );
+    }
+
+    fn ask_claimants(&self, room: &str) -> Result<AskClaimants> {
+        self.do_ask_claimants(room)
     }
 
     fn release(&self, room: &str, owner: &str, path: &str) -> Result<()> {

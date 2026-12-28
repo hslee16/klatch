@@ -58,7 +58,7 @@ pub struct Board {
     pub room: String,
     pub asks: Vec<OpenAsk>,
     /// The numbers of the open `decision:` asks with no answer recorded from a user prompt (#3253).
-    pub waiting_on_user: Vec<i64>,
+    pub waiting_on_user: Vec<crate::domain::Message>,
     /// Open questions (#2767), unanswered ones first when drawn; never counted as open asks.
     pub questions: Vec<crate::domain::OpenQuestion>,
     pub offers: Vec<Offer>,
@@ -103,9 +103,12 @@ impl Board {
 
     /// The board leaves out this ask by age (#2846): its asker is gone and it is over a day old.
     pub(crate) fn ask_expired(&self, a: &OpenAsk, now: i64) -> bool {
-        !self.all
-            && self.asker_gone(a)
-            && crate::domain::secs_between(now, a.ts) > GONE_EXPIRES_SECS
+        self.asker_gone(a) && self.old_for_the_board(a.ts, now)
+    }
+
+    /// Old enough to leave out of a board that does not list all.
+    pub(crate) fn old_for_the_board(&self, ts: i64, now: i64) -> bool {
+        !self.all && crate::domain::secs_between(now, ts) > GONE_EXPIRES_SECS
     }
 
     /// The board leaves out this task by age: orphaned, its owner ended, and no word for over a day.

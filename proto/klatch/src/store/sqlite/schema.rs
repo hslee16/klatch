@@ -71,6 +71,8 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE INDEX settled_words_ask ON settled_words(room, ask);
  CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, forward INTEGER NOT NULL DEFAULT -1);
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
+ CREATE TABLE ask_claimants(room TEXT NOT NULL, seq INTEGER NOT NULL, owner TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(room, seq, owner)) WITHOUT ROWID;
+ CREATE TABLE ask_claim_cutoffs(room TEXT PRIMARY KEY, seq INTEGER NOT NULL) WITHOUT ROWID;
  CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
 
 /// The messages the delivery retry run may track (#2769): direct messages, questions, mentions and the reply words of
@@ -575,6 +577,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v57,
     migrate_v58,
     migrate_v59,
+    migrate_v60,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -883,6 +886,17 @@ pub(super) fn migrate_v59(conn: &Connection) -> Result<()> {
     .map_err(be)?;
     super::settled::rebuild(conn)
 }
+/// Version 60 to 61: who claimed each ask (#3253). The asks already there have no such record, so each room's last
+/// seq is noted and an answer to an ask at or before it counts whoever wrote it.
+pub(super) fn migrate_v60(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS ask_claimants(room TEXT NOT NULL, seq INTEGER NOT NULL, owner TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(room, seq, owner)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS ask_claim_cutoffs(room TEXT PRIMARY KEY, seq INTEGER NOT NULL) WITHOUT ROWID;
+         INSERT OR IGNORE INTO ask_claim_cutoffs(room,seq) SELECT room, MAX(seq) FROM messages GROUP BY room;",
+    )
+    .map_err(be)
+}
+
 /// Bring a database that is at `version` up to the current schema, one step at a time.
 pub(super) fn migrate(conn: &Connection, version: i64) -> Result<()> {
     for (from, step) in MIGRATIONS.iter().enumerate() {

@@ -173,8 +173,8 @@ pub use tasks::{
     Task, WORKING_PREFIX, is_finished_line, open_tasks,
 };
 pub use user_decision::{
-    MAX_DECISION_CHARS, USER_DECISION_KIND, is_decision_ask, is_open_decision, prompt_decisions,
-    user_decided,
+    AskClaimants, MAX_DECISION_CHARS, USER_DECISION_KIND, decisions_waiting, is_decision_ask,
+    is_open_decision, prompt_decisions, user_decided,
 };
 pub mod budget;
 pub use claim_age::{AgedClaim, FIRST_MILESTONE_SECS, due_milestone, milestone};

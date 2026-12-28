@@ -1,5 +1,5 @@
-//! The `waiting on your user` section of the board text: open `decision:` asks the user has not answered in a
-//! prompt (#3253). Absent when there are none.
+//! The `waiting on your user` section of the board text: `decision:` asks the user has not answered in a
+//! prompt and no claimer has answered (#3253). Absent when there are none.
 
 use super::{BOARD_LIST_LIMIT, Board, Now, age_hm, more, section};
 use crate::domain::flat;
@@ -7,11 +7,13 @@ use crate::domain::hook::clip;
 
 /// The `waiting on your user` section.
 pub(super) fn render(board: &Board, now: Now, out: &mut String) {
-    let shown: Vec<_> = board
-        .asks
-        .iter()
-        .filter(|a| board.waiting_on_user.contains(&a.seq) && !board.ask_expired(a, now.0))
-        .collect();
+    // left out as an open ask is (#2846): old, its asker gone and nobody on it
+    let gone = |a: &crate::domain::Message| {
+        board.ended.contains(&a.sender)
+            && !board.asks.iter().any(|o| o.seq == a.seq && o.claimed)
+            && board.old_for_the_board(a.ts, now.0)
+    };
+    let shown: Vec<_> = board.waiting_on_user.iter().filter(|a| !gone(a)).collect();
     if shown.is_empty() {
         return;
     }
@@ -22,7 +24,7 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
             a.seq,
             flat(&a.sender),
             age_hm(now.since(a.ts)),
-            clip(&a.text)
+            clip(&a.body)
         ));
     }
     more(out, shown.len(), "decisions");
