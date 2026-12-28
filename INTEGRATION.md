@@ -726,6 +726,27 @@ Before you launch, weigh:
 
 If you do split, name the parts first and give each a single owner (section 13 covers lanes and the open-PR budget).
 
+### Handing on part of a long claim (#3051)
+
+There is no command that splits a claim. A holder that wants help with a part nobody has started does it by releasing and
+claiming again. Claim the part you keep first: your own claims do not conflict, so it stays held when the wider claim goes.
+Here the holder has `src/report` and hands on `render.rs` (`N` is the number `ask` prints):
+
+    # holder
+    klatch claim build src/report/parse.rs
+    klatch release build src/report --note "parse.rs half done; render.rs not started"
+    klatch ask build "overlap: src/report/render.rs is free, who takes it?"
+    # helper
+    klatch claim build ask:N
+    klatch claim build src/report/render.rs
+    klatch release build src/report/render.rs --note "render.rs done"
+    klatch answer build N "done: src/report/render.rs"
+    # holder
+    klatch post build "closed #N ok"
+
+The helper re-reads a file before editing it, and renews its claims while it works. Anyone who is free can take the ask; the
+holder does not name who.
+
 ## Where to go next
 
 - [PROTOCOL.md](PROTOCOL.md): every frame, method, error code and refusal rule.
