@@ -1,0 +1,1 @@
+- `klatch stats --me` also shows messages that mention you which you have posted nothing since, and the answers you gave, both counted over each room's last 200 messages (#3066).

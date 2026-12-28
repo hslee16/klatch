@@ -210,22 +210,15 @@ impl Look<'_> {
         }
     }
 
-    /// `who` is named in `m`, is another member still working, and has posted nothing since.
+    /// `who` is still working and owes `m` a word ([`open_mention`]).
     fn owes_a_word(&self, who: &MemberInfo, m: &Message) -> bool {
-        let followed = self
-            .r
-            .history
-            .iter()
-            .any(|x| x.seq > m.seq && x.sender == who.name);
-        who.name != m.sender && !said_done(who) && !followed && mentions(&m.body, &who.name)
+        !said_done(who) && open_mention(self.r.history, m, &who.name)
     }
 
     fn unanswered_mentions(&self, out: &mut Vec<String>) {
         for m in self.r.history {
             let secs = self.age(m.ts);
-            // asks have their own rule, and an answer word needs no reply
-            let exempt = is_ask(&m.body) || helper_word_target(&m.body).is_some();
-            if secs < self.rules.unanswered_secs || exempt {
+            if secs < self.rules.unanswered_secs {
                 continue;
             }
             for who in self.r.members.iter().filter(|who| self.owes_a_word(who, m)) {
@@ -356,3 +349,13 @@ fn start_of(after: Option<i64>, posted: i64, times: Option<&GoalTimes>) -> i64 {
 
 #[cfg(test)]
 mod tests;
+
+/// `name` is named in `m`, which another member posted, and `name` has posted nothing in `history` since. An ask and an
+/// answer word are not mentions here: an ask has its own count, and an answer needs no reply.
+pub(super) fn open_mention(history: &[Message], m: &Message, name: &str) -> bool {
+    m.sender != name
+        && !is_ask(&m.body)
+        && helper_word_target(&m.body).is_none()
+        && mentions(&m.body, name)
+        && !history.iter().any(|x| x.seq > m.seq && x.sender == name)
+}
