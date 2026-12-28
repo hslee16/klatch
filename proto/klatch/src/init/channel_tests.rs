@@ -27,6 +27,7 @@ fn opts(channel: Request) -> Options {
         pre_edit_claims: Switch::Keep,
         ensure_receivers: Ensure::Keep,
         uninstall: false,
+        force: false,
         codex: false,
         harness: None,
         extension_dir: None,

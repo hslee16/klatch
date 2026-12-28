@@ -55,6 +55,8 @@ pub struct Options {
     pub ensure_receivers: Ensure,
     /// Remove every hook klatch wrote instead of installing (#436); nothing else in the settings is touched.
     pub uninstall: bool,
+    /// With `harness`: install on a harness version the extension was not tested on (#3081).
+    pub force: bool,
     /// Install into Codex's hooks.json instead of Claude Code's settings (#782).
     pub codex: bool,
     /// Install the Pi or omp extension instead of Claude Code's hooks (#3081), in the user scope or at `extension_dir`.
@@ -507,7 +509,7 @@ mod atomic;
 pub mod channel;
 #[cfg(test)]
 mod channel_tests;
-mod claude_version;
+pub(crate) mod claude_version;
 mod diff;
 mod ensure;
 mod flags;
