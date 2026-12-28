@@ -14,6 +14,12 @@ pub(super) fn all() -> Vec<Scenario> {
             layer: "fault",
             run: helper_told_asker_process_exited,
         },
+        Scenario {
+            name: "a_sender_is_told_at_once_that_the_member_it_asks_has_been_idle",
+            origin: "#3252",
+            layer: "functional",
+            run: sender_told_addressee_is_idle,
+        },
     ]
 }
 
@@ -115,5 +121,24 @@ fn helper_told_asker_process_exited(w: &World) -> Res {
             started.elapsed()
         ),
     )?;
+    Ok(vec![])
+}
+
+/// #3252: a member seen just now is said to be seen, one quiet past the three minute window is said to be idle until
+/// its next prompt, and neither line claims the message was read.
+fn sender_told_addressee_is_idle(w: &World) -> Res {
+    w.set_clock(T0);
+    w.ok("alice", &["join", "lobby"])?;
+    w.ok("bob", &["join", "lobby"])?;
+    let ask = ["ask", "lobby", "@bob review: PR 1"];
+    let fresh = w.run("alice", &ask);
+    check(fresh.ok, format!("the ask is posted: {}", fresh.stderr))?;
+    has(&fresh.stderr, "@bob was seen", "a member seen just now")?;
+    w.advance(181);
+    let idle = w.run("alice", &["post", "lobby", "@bob still there?"]);
+    check(idle.ok, format!("the post is made: {}", idle.stderr))?;
+    has(&idle.stderr, "@bob was last seen", "an idle member")?;
+    has(&idle.stderr, "next prompt", "when it will see it")?;
+    lacks(&idle.stderr, "@bob was seen", "not also called active")?;
     Ok(vec![])
 }

@@ -7,6 +7,7 @@ use crate::gateway::{ClaimSpec, Gateway};
 use crate::hooks::Event;
 use crate::protocol::ServerFrame;
 use crate::session::frames::{fail_with, failure, message_json, ok};
+use crate::session::post_notes::{dm_notes, post_notes, with_addressed};
 use crate::store::Store;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -729,12 +730,22 @@ fn post_by_shape<S: Store>(
 fn handle_talk<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<ServerFrame> {
     match call.method.clone().as_str() {
         "post" => call.run(
-            |p: PostParams| post_by_shape(g, who, &p),
-            |x: Posted| json!({ "seq": x.seq, "id": x.id }),
+            |p: PostParams| {
+                let x = post_by_shape(g, who, &p)?;
+                Ok((x, post_notes(g, who, (&p.room, &p.body))))
+            },
+            |(x, notes): (Posted, Vec<String>)| {
+                with_addressed(json!({ "seq": x.seq, "id": x.id }), notes)
+            },
         ),
         "dm" => call.run(
-            |p: DmParams| g.dm(who, &p.to, &p.body, p.label.as_deref()),
-            |(room, x): (String, Posted)| json!({ "room": room, "seq": x.seq, "id": x.id }),
+            |p: DmParams| {
+                let sent = g.dm(who, &p.to, &p.body, p.label.as_deref())?;
+                Ok((sent, dm_notes(g, who, &p.to)))
+            },
+            |((room, x), notes): ((String, Posted), Vec<String>)| {
+                with_addressed(json!({ "room": room, "seq": x.seq, "id": x.id }), notes)
+            },
         ),
         "read" => call.run(
             |p: ReadParams| read_bounded(g, who, &p),

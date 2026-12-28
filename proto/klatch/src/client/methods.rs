@@ -2,7 +2,22 @@
 
 use super::*;
 
+/// The `addressed` lines of a `post` or `dm` result; none from a server that predates them.
+fn addressed(result: &Value) -> Vec<String> {
+    let lines = result["addressed"].as_array();
+    lines
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str().map(String::from))
+        .collect()
+}
+
 impl Client {
+    /// The daemon's lines on who the last `post` or `dm` addressed (#3252), once.
+    pub(crate) fn take_addressed(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.addressed)
+    }
+
     /// Post a message; returns its `seq` and id.
     pub fn post(&mut self, request: PostRequest) -> Result<(u64, String)> {
         let mut p = Map::new();
@@ -38,6 +53,7 @@ impl Client {
             p.insert("refs".into(), Value::Array(refs));
         }
         let r = self.request("post", Value::Object(p))?;
+        self.addressed = addressed(&r);
         Ok((
             r["seq"].as_u64().unwrap_or(0),
             r["id"].as_str().unwrap_or("").to_string(),
@@ -58,6 +74,7 @@ impl Client {
             p["label"] = json!(l);
         }
         let r = self.request("dm", p)?;
+        self.addressed = addressed(&r);
         Ok((
             r["room"].as_str().unwrap_or("").to_string(),
             r["seq"].as_u64().unwrap_or(0),
