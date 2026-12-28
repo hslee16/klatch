@@ -120,3 +120,18 @@ fn two_restarts_do_not_strand_an_open_ask() {
         assert_lacks(&h.ok("landing", &["asks", room]), &["#1 "]);
     }
 }
+
+/// #3452: `additionalContext` on a Stop hook sends the model on for another turn, so a refused seat looped.
+#[test]
+fn a_refused_stop_hook_tells_the_human_and_never_continues_the_turn() {
+    let h = Home::new().with_store();
+    hook(&h, "landing", "sess-one", "SessionStart", false);
+    for event in ["Stop", "SubagentStop"] {
+        let out = hook(&h, "landing", "sess-two", event, false);
+        let t = text(&out);
+        assert!(out.status.success(), "{event}: {t}");
+        assert!(t.contains("systemMessage"), "{event}: {t}");
+        assert!(t.contains("seat-held"), "{event}: {t}");
+        assert!(!t.contains("additionalContext"), "{event}: {t}");
+    }
+}
