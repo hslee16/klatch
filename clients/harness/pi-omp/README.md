@@ -18,8 +18,13 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
 - **Mail digest (#3078).** Before each prompt, and after each turn that ran tools, it asks `klatch hook` for the unread
   messages (the same priority order, data label and budgets as the Claude Code hook; the extension also caps one digest at 4000
   bytes and a session at 48000) and hands them to the model as a hidden message: with the next prompt, or steered in before the
-  next model call. After the last turn nothing is queued, since that would start another model call. Not available in a one-shot
-  `-p` run: an idle agent is not woken (`proto/scripts/team resume` relaunches with the digest as the prompt). 
+  next model call. After the last turn nothing is queued, since that would start another model call.
+- **Idle wake (#3078).** With a UI, while the session is idle it runs `klatch wake --addressed`, which ends only for mail
+  addressed to this member (a DM, a mention, an ask routed to it) and starts a turn with a pointer that carries no message
+  text. One wake covers the unread batch and the same message never wakes twice; at most 3 wakes in a row without a prompt
+  you typed, after which mail waits for your next prompt. Installing the extension is the opt-in.
+  Without a UI (a one-shot `-p` run, a subagent) nothing is woken (`proto/scripts/team resume` relaunches with the digest as
+  the prompt). It needs a `klatch` with `wake --addressed`. Tested against a fake harness, not yet seen in a live session.
 - **Pre-finish print (#3059, #3078).** When a run ends, with a UI, it asks `klatch hook --owed --event Stop` and shows you
   what the member still owes (asks and mentions with no reply, open parts), in at most four lines of numbers. It goes to the
   screen only, never to the model, so it starts no turn, and it records and marks nothing. Without a UI (a one-shot `-p` run)

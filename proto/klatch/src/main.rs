@@ -816,7 +816,11 @@ fn run_cli(cli: Cli) -> Result<()> {
         Cmd::Anchor { cmd } => anchor::run(cmd),
         Cmd::Run { cmd } => run::run(cmd),
         Cmd::Judge { cmd } => judge::run(cmd),
-        Cmd::Wait(WaitCmd::Wake { inbox: false, .. }) if !wake_is_on() => Ok(()),
+        Cmd::Wait(WaitCmd::Wake {
+            inbox: false,
+            addressed: false,
+            ..
+        }) if !wake_is_on() => Ok(()),
         Cmd::Work(WorkCmd::Stats {
             scope: true,
             only,
