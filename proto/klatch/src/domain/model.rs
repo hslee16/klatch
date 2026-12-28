@@ -20,6 +20,9 @@ pub struct Message {
     /// `read`, `wait` and the hook digest, from the room's policy keys, so it is never read from a stored message
     /// and never from a sender's text.
     pub advisory: bool,
+    /// Whether this is a `directive:` of someone who may give one (#3063), set by the gateway on what it returns, from
+    /// the sender's role and never from the text alone. The store leaves it `false`.
+    pub directive: bool,
     /// The scope the asker declared on an ask (#1171), shown beside the ask. The store leaves it `None`; the gateway
     /// sets it on an ask message it returns, from the ask's scope record, never from the message text. Display only.
     pub scope: Option<String>,
@@ -46,6 +49,15 @@ impl Message {
         label
     }
 
+    /// What a delivered directive ends with: how to answer it (#3063). Empty for every other message.
+    pub fn reply_mark(&self) -> String {
+        if !self.directive {
+            return String::new();
+        }
+        let n = self.seq;
+        format!(" [reply `ack #{n}` or `declined #{n}: <why>`]")
+    }
+
     /// ` [scope S]` after an ask that declares a scope (#1171), empty for every other message. A scope is 1 to 80
     /// characters of letters, digits and `. _ : - /`, so it prints as it is and cannot carry a line break.
     pub fn scope_mark(&self) -> String {
@@ -61,7 +73,8 @@ impl Message {
         use super::hook::Escaped;
         let text = |s: &str| format!("{}", Escaped(s));
         let marks = format!(
-            "{}{}{}",
+            "{}{}{}{}",
+            self.reply_mark(),
             self.scope_mark(),
             self.refs_mark(),
             self.handoff_mark()

@@ -22,6 +22,7 @@ pub fn admin_table(h: &Home) -> Vec<(&'static str, Vec<String>)> {
         ("allow", s(&["allow", "m", "--room", "r"])),
         ("release-claim", s(&["release-claim", "r", "src/a.rs"])),
         ("close-ask", s(&["close-ask", "r", "1"])),
+        ("directive", s(&["directive", "r", "stop"])),
         ("label", s(&["label", "r", "private"])),
         ("clear", s(&["clear", "m", "internal"])),
         ("grantor", s(&["grantor", "r", "m"])),

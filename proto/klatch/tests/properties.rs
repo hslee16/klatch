@@ -174,6 +174,7 @@ fn message_for(tc: &TestCase, seq: i64) -> klatch::domain::Message {
         kind: tc.draw(gs::booleans()).then(|| "note".to_string()),
         payload: tc.draw(gs::booleans()).then(|| nasty_text(tc)),
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }

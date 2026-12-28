@@ -18,6 +18,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("admin_remove_member", |g, w| refused(g.admin_remove_member(w, "r", "bob"))),
     ("admin_release_claim", |g, w| refused(g.admin_release_claim(w, "r", "a.rs"))),
     ("admin_close_ask", |g, w| refused(g.admin_close_ask(w, "r", 1))),
+    ("admin_directive", |g, w| refused(g.admin_directive(w, "r", "stop"))),
     ("admin_allow_member", |g, w| refused(g.admin_allow_member(w, "r", "bob"))),
     ("admin_audit", |g, w| refused(g.admin_audit(w, 5))),
     ("admin_audit_page", |g, w| refused(g.admin_audit_page(w, 5, None))),

@@ -210,6 +210,7 @@ fn message_line(room: RoomName, m: &Message, chars: usize) -> String {
     let shown: String = body.chars().take(chars).collect();
     let mut line = format!("  #{} from {}: {}", m.seq, m.sender_label(), shown);
     line.push_str(&m.scope_mark());
+    line.push_str(&m.reply_mark());
     line.push_str(&m.refs_mark());
     // a handoff shows its kind and the size of its payload, never the payload: it is for the next member to read
     if let Some(kind) = &m.kind {

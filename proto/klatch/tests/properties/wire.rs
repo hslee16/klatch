@@ -73,6 +73,7 @@ fn message(tc: &TestCase) -> ServerFrame {
         kind: maybe_text(tc),
         payload: maybe_text(tc),
         advisory: tc.draw(gs::booleans()),
+        directive: tc.draw(gs::booleans()),
         scope: maybe_text(tc),
         refs: (0..small(tc)).map(|_| wire_ref(tc)).collect(),
     }

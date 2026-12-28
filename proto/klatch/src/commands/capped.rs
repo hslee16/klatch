@@ -113,11 +113,12 @@ pub(super) fn message_row(m: &klatch::domain::Message) -> String {
 fn row_in(room: Option<&str>, m: &klatch::domain::Message) -> String {
     let room = room.map_or_else(String::new, |r| format!("{r} "));
     format!(
-        "[{room}{} {} {}] {}{}{}{}",
+        "[{room}{} {} {}] {}{}{}{}{}",
         m.seq,
         m.ts,
         m.sender_label(),
         body_flat(&m.body),
+        m.reply_mark(),
         m.scope_mark(),
         m.refs_mark(),
         m.handoff_mark()

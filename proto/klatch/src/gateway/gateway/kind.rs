@@ -189,9 +189,16 @@ impl<S: Store> Gateway<S> {
         if messages.is_empty() {
             return Ok(messages);
         }
+        let prefixed: Vec<Message> = messages
+            .iter()
+            .filter(|m| m.body.starts_with(crate::domain::DIRECTIVE_PREFIX))
+            .cloned()
+            .collect();
+        let coordinators = self.coordinators_among(&prefixed);
         let prefix = super::room_require::advisory_prefix(room);
         let flagged = self.store.policy_list(&prefix)?;
         for m in &mut messages {
+            m.directive = crate::domain::is_directive(m, &coordinators);
             m.advisory = flagged
                 .iter()
                 .any(|(key, _)| key.strip_prefix(&prefix) == Some(m.sender.as_str()));
