@@ -1,0 +1,1 @@
+- Code health: the store migration steps moved out of `schema.rs` into `schema/early.rs`, `middle.rs` and `late.rs`; the schema version and behaviour are unchanged (#3200).
