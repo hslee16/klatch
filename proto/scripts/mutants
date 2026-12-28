@@ -6,6 +6,8 @@
 #
 #   proto/scripts/mutants --list                 the modules and how many mutants each has
 #   proto/scripts/mutants --globs MODULE         print the module's file globs (linux-mutants.yml reads them)
+#   proto/scripts/mutants --unplaced [SRC]       split files of measured modules that are in none and not left out
+#   proto/scripts/mutants --left-out             those left out by name, with the reason
 #   proto/scripts/mutants MODULE...              run these modules, one after the other
 #   proto/scripts/mutants --file GLOB MODULE     only the files of the module that match GLOB (for a long module)
 #   proto/scripts/mutants --summary [MODULE...]  print the counts of the last run of each module (default: all)
@@ -42,20 +44,52 @@ base="${base%/}"
 # module -> source globs, relative to proto/klatch (the ** prefix is how cargo-mutants matches from the workspace)
 module_files() {
   case "$1" in
-    gateway-policy) echo "src/gateway/guard.rs src/gateway/gateway/policy.rs src/gateway/gateway/checks.rs src/gateway/gateway/scrub.rs src/gateway/gateway/tripwire.rs src/gateway/gateway/crossing.rs src/session/policy.rs" ;;
-    domain-security) echo "src/domain/scope.rs src/domain/text.rs src/domain/labels.rs src/domain/toolguard.rs src/domain/credentials.rs src/domain/claim_age.rs" ;;
-    gateway-claims) echo "src/gateway/gateway/claims.rs src/gateway/gateway/lease.rs src/gateway/gateway/roles.rs src/gateway/sys_lease.rs src/roles.rs src/member/scope.rs" ;;
+    gateway-policy) echo "src/gateway/guard.rs src/gateway/gateway/policy.rs src/gateway/gateway/checks.rs src/gateway/gateway/scrub.rs src/gateway/gateway/tripwire.rs src/gateway/gateway/crossing.rs src/session/policy.rs src/gateway/gateway/room_policy.rs" ;;
+    domain-security) echo "src/domain/scope.rs src/domain/text.rs src/domain/labels.rs src/domain/toolguard.rs src/domain/credentials.rs src/domain/claim_age.rs src/domain/credential_words.rs src/domain/credential_urls.rs src/domain/stats_scope.rs" ;;
+    gateway-claims) echo "src/gateway/gateway/claims.rs src/gateway/gateway/lease.rs src/gateway/gateway/roles.rs src/gateway/sys_lease.rs src/roles.rs src/member/scope.rs src/gateway/gateway/passive_claim.rs" ;;
     keys) echo "src/keys/*.rs" ;;
-    custody) echo "src/member/custody.rs src/member/identity.rs" ;;
+    custody) echo "src/member/custody.rs src/member/identity.rs src/member/custody/label_recovery.rs src/member/custody/label_rotation.rs" ;;
     store-crypto) echo "src/store/encrypt.rs src/store/sqlite/seal.rs src/store/sqlite/connect.rs" ;;
-    store-claims) echo "src/store/sqlite/claims.rs src/store/sqlite/leases.rs src/store/sqlite/credentials.rs src/store/area/claims.rs src/store/area/credentials.rs src/store/sqlite/api/claims.rs src/store/sqlite/api/credentials.rs" ;;
-    archive) echo "src/admin/archive.rs src/admin/keys.rs src/store/sqlite/archive.rs src/store/sqlite/backup.rs src/store/sqlite/integrity.rs" ;;
+    store-claims) echo "src/store/sqlite/claims.rs src/store/sqlite/leases.rs src/store/sqlite/credentials.rs src/store/area/claims.rs src/store/area/credentials.rs src/store/sqlite/api/claims.rs src/store/sqlite/api/credentials.rs src/store/sqlite/claim_chain.rs src/store/sqlite/stats_credentials.rs" ;;
+    archive) echo "src/admin/archive.rs src/admin/keys.rs src/store/sqlite/archive.rs src/store/sqlite/backup.rs src/store/sqlite/integrity.rs src/store/sqlite/archive_keys.rs" ;;
     *) return 1 ;;
   esac
 }
 modules="gateway-policy domain-security gateway-claims keys custody store-crypto store-claims archive"
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
+# files split from a listed file that are not measured, each with its reason (#3408): "path reason", one per line
+left_out() {
+  cat << 'EOF'
+src/domain/credentials_reference.rs test only: the old matchers, kept to compare answers with
+src/store/sqlite/pr_claims.rs a record of who claimed a pull request, decides nothing
+src/store/sqlite/claim_events.rs claim counts for reports, decides nothing
+src/store/sqlite/claim_lapses.rs a record of lapsed claims for reports, decides nothing
+EOF
+}
+
+# The split files of listed files that are in no module and not left out: x/*.rs, x_*.rs and *_x.rs beside x.rs (and
+# the singular of x). Test files are not counted. A split under an unrelated name is not seen.
+unplaced() {
+  local src="$1" m w f d s x g listed
+  set -f
+  listed="$(for m in $modules; do for w in $(module_files "$m"); do
+    case "$w" in *'*'*) (set +f; cd "$src" && for g in ${w#src/}; do [ -f "$g" ] && echo "src/$g"; done) ;; *) echo "$w" ;; esac
+  done; done)"
+  set +f
+  printf '%s\n' "$listed" | while IFS= read -r f; do
+    f="${f#src/}" d="$(dirname "${f#src/}")" s="$(basename "$f" .rs)"
+    (
+      cd "$src" || exit 2
+      [ -d "${f%.rs}" ] && find "${f%.rs}" -name '*.rs'
+      for x in "$s" "${s%s}"; do
+        for g in "$d/${x}"_*.rs "$d"/*_"${x}".rs; do [ -f "$g" ] && echo "$g"; done
+      done
+    )
+  done | grep -Ev '(^|/)tests?(\.rs$|/)|_tests?(\.rs$|/)' | sed 's|^|src/|' | sort -u \
+    | comm -23 - <({ printf '%s\n' "$listed"; left_out | cut -d' ' -f1; } | sort -u)
+}
+
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # counts from outcomes.json of a finished run
 summary_of() {
@@ -92,6 +126,8 @@ while [ $# -gt 0 ]; do
     -h | --help) usage; exit 0 ;;
     --list) command -v cargo-mutants > /dev/null 2>&1 || { echo "mutants: cargo-mutants is not installed (see the header)" >&2; exit 2; }; list_modules; exit 0 ;;
     --summary) want_summary=1 ;;
+    --left-out) left_out; exit 0 ;;
+    --unplaced) unplaced "${2:-$(cd "$(dirname "$0")/../klatch/src" && pwd)}"; exit 0 ;;
     --globs) files="$(module_files "${2:-}")" || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
       set -f # print the globs as they are, not the files they match here
       for g in $files; do echo "**/$g"; done; exit 0 ;;
