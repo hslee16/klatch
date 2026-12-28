@@ -158,6 +158,9 @@ pub(crate) enum SessionCmd {
         /// One JSON object with only a `context` key, and nothing when there is nothing to say
         #[arg(long)]
         json: bool,
+        /// Do not join the default lobby
+        #[arg(long)]
+        no_join: bool,
     },
     /// One finished tool call: its class (edit, write, run, read or other) and, for an edit or a write, a repo-relative
     /// path. Never the tool's arguments or output. Each consent is a flag, as on `klatch hook`
@@ -208,5 +211,9 @@ pub(crate) enum SessionCmd {
     },
     /// The end of the session: frees every claim you hold, sets your room status, marks you done and ends a worker's
     /// credential. Prints nothing. To free only your claims in the middle of a session use `release ROOM --all`
-    End,
+    End {
+        /// Write the final machine checkpoint (`klatch init --checkpoint`)
+        #[arg(long)]
+        checkpoint: bool,
+    },
 }

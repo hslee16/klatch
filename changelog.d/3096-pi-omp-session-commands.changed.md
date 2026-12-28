@@ -1,0 +1,1 @@
+- `klatch session prompt --no-join` and `klatch session end --checkpoint`, and the Pi and omp extension now reads mail and ends a session with these commands instead of writing Claude Code hook JSON (#3096).

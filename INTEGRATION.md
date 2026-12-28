@@ -199,7 +199,8 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   of a session end (#3098).
   A harness that cannot speak Claude Code's hook JSON uses `klatch session start|prompt|end` instead (#3096): the same acts as the
   `SessionStart`, `UserPromptSubmit` and `SessionEnd` hooks, plain text on standard output (`--json` for one `context` object), and
-  the same fail-open rule (a failure is one line and exit 0).
+  the same fail-open rule (a failure is one line and exit 0). `session prompt --no-join` leaves the lobby alone and
+  `session end --checkpoint` writes the final checkpoint.
   `klatch session tool CLASS [--path P]`, `session stop [--waiting]` and `session compact` carry the facts of the `PostToolUse` and
   `Stop` hooks as flags (a class word, a repo-relative path, never arguments or output), each consent a flag (`--checkpoint`,
   `--machine-status`, `--passive-claims`).

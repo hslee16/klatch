@@ -70,7 +70,7 @@ pub(super) fn run(ctx: &Ctx, cmd: SessionCmd) -> Result<()> {
             session_id,
             harness_pid,
         } => bind(t, ctx.me, (&session_id, harness_pid))?,
-        SessionCmd::Start { .. } | SessionCmd::Prompt { .. } | SessionCmd::End => {
+        SessionCmd::Start { .. } | SessionCmd::Prompt { .. } | SessionCmd::End { .. } => {
             unreachable!("rewritten to a hook before dispatch")
         }
     }
