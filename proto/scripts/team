@@ -592,6 +592,8 @@ cmd_start() {
   preflight_isolation
   # before any credential: a run that cannot have a daemon issues nothing
   ensure_daemon || die "$daemon_error" 2
+  # to the person launching, never to a worker (#3064): a team is not the default
+  [ "${#tasks_names[@]}" -gt 1 ] && echo "team: team or solo? Split only independent parts or information spread across members; otherwise use one agent (INTEGRATION.md, \"team or solo\")." >&2
   local i failed=0
   for i in "${!tasks_names[@]}"; do
     start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" "${tasks_briefs[$i]}" || failed=1
