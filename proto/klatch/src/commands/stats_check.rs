@@ -57,6 +57,7 @@ fn findings(ctx: &Ctx, room: Option<String>, rules: Option<PathBuf>) -> Result<V
             history: &ctx.t.history(&room, range)?.messages,
             messages: stats.messages,
             status_messages: stats.status_messages,
+            pr_cap: stats.pr_cap,
         };
         found.extend(check_room(&seen, &rules, ctx.now));
     }

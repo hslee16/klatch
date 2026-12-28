@@ -98,6 +98,7 @@ struct Room {
     history: Vec<Message>,
     messages: i64,
     status: i64,
+    pr_cap: Option<i64>,
 }
 
 impl Room {
@@ -113,6 +114,7 @@ impl Room {
                 history: &self.history,
                 messages: self.messages,
                 status_messages: self.status,
+                pr_cap: self.pr_cap,
             },
             &CheckRules::default(),
             NOW,
@@ -302,4 +304,54 @@ fn a_mention_skips_asks_done_members_and_the_sender() {
         ..Room::default()
     };
     assert_eq!(r.check(), Vec::<String>::new());
+}
+
+#[test]
+fn members_holding_nothing_while_a_part_is_held_are_counted_in_member_seconds() {
+    let mut r = working(10);
+    r.goal_times = vec![times(600, &[None])];
+    r.members.push(member("al", 0, None));
+    r.members.push(member("cy", 0, None));
+    r.history = vec![
+        msg(1, "boss", "goal", 700),
+        msg(3, "al", "x", 500),
+        msg(4, "cy", "x", 400),
+        msg(5, "bo", "x", 10),
+    ];
+    r.members.push(member("boss", 0, None));
+    assert_eq!(
+        r.check(),
+        ["idle_members room=lab members=2 member_secs=900"]
+    );
+    r.history[1] = msg(3, "al", "x", 499);
+    assert_eq!(r.check(), Vec::<String>::new(), "under the limit");
+    r.history[1] = msg(3, "al", "x", 5000);
+    r.history[1].seq = 2;
+    assert_eq!(
+        r.check(),
+        ["idle_members room=lab members=2 member_secs=1000"],
+        "nobody is idle for longer than the part is held"
+    );
+    r.claims = vec![claim("p", "al")];
+    assert_eq!(r.check(), Vec::<String>::new(), "al holds a claim");
+    r.claims.clear();
+    r.members[1] = member("al", 0, Some("done"));
+    assert_eq!(r.check(), Vec::<String>::new(), "al said done");
+    r.goals = vec![goal(&[PartState::Open])];
+    assert_eq!(r.check(), Vec::<String>::new(), "no part is held");
+}
+
+#[test]
+fn more_held_prs_than_the_rooms_cap_is_a_finding() {
+    let mut r = Room {
+        claims: vec![claim("pr:1", "al"), claim("pr:2", "al"), claim("x", "al")],
+        members: vec![member("al", 0, None)],
+        pr_cap: Some(1),
+        ..Room::default()
+    };
+    assert_eq!(r.check(), ["pr_cap room=lab open=2 cap=1"]);
+    r.pr_cap = Some(2);
+    assert_eq!(r.check(), Vec::<String>::new(), "at the cap");
+    r.pr_cap = None;
+    assert_eq!(r.check(), Vec::<String>::new(), "no cap");
 }
