@@ -54,5 +54,7 @@ mod wait_exited_once;
 mod wait_filters;
 #[path = "../wake.rs"]
 mod wake;
+#[path = "../wake_addressed.rs"]
+mod wake_addressed;
 #[path = "../wake_reporting.rs"]
 mod wake_reporting;
