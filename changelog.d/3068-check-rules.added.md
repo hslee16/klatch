@@ -1,0 +1,1 @@
+- `klatch stats --check` has two more rules: `pr_cap` (more open PR claims than the room's cap) and `idle_members` (member-seconds spent holding nothing while a goal part is held, `idle_member_secs`) (#3068).

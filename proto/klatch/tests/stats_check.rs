@@ -65,3 +65,15 @@ fn a_room_that_cannot_be_read_is_not_a_clean_result() {
     let o = h.run("boss", &["stats", "nowhere", "--check"]);
     assert_eq!(o.status.code(), Some(2), "{o:?}");
 }
+
+#[test]
+fn a_cap_lowered_under_the_held_prs_is_a_finding() {
+    let h = lab();
+    h.ok("worker", &["claim", "lab", "pr:1"]);
+    h.ok("worker", &["claim", "lab", "pr:2"]);
+    h.ok("worker", &["pr-cap", "lab", "1"]);
+    let o = h.run("boss", &["stats", "lab", "--check"]);
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("pr_cap room=lab open=2 cap=1"), "{out}");
+}

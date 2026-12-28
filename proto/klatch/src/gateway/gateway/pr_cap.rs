@@ -12,7 +12,7 @@ const PR_CAP: &str = "pr-cap:";
 const NAMED: usize = 5;
 
 impl<S: Store> Gateway<S> {
-    fn room_pr_cap(&self, room: &str) -> Result<Option<usize>> {
+    pub(super) fn room_pr_cap(&self, room: &str) -> Result<Option<usize>> {
         Ok(self
             .store
             .policy_get(&format!("{PR_CAP}{room}"))?
