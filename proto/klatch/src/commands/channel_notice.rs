@@ -1,38 +1,68 @@
-//! A session launched to load the klatch channel that has no klatch channel server is told so once (#3214).
+//! A session launched to load the klatch channel that cannot get one is told so once (#3214, #3402).
 //!
 //! Claude Code ignores `--dangerously-load-development-channels server:klatch` without a word when the project has no
 //! `klatch` MCP entry, so the agent waits for a push that cannot come. `klatch doctor` names such a session for the
 //! owner (#3213); this is the session's side: one line in the hook output the agent already reads, at its first
-//! `UserPromptSubmit` or `PostToolUse` (not at `SessionStart`, when the server is still starting). It reads the process
+//! `UserPromptSubmit` or `PostToolUse` (not at `SessionStart`, when the server is still starting). `DO_NOT_TRACK` needs
+//! no server, so it is said at `SessionStart`. The person sees the line too, as `systemMessage`. It reads the process
 //! table only; it never runs `claude mcp get` (that spawns the server) and never reads `~/.claude.json`.
 
 use std::path::{Path, PathBuf};
 
-/// The line for `event`, when this session was launched to load the klatch channel and runs no klatch channel server and
-/// has not been told yet. Silent on anything unreadable: no session found, no process table, no place for the marker.
+/// The line for `event`, when this session was launched to load the klatch channel and either `DO_NOT_TRACK` turns
+/// channels off (#3402; the hook inherits the harness's environment) or no klatch channel server runs, and it has not
+/// been told yet. Silent on anything unreadable: no session found, no process table, no place for the marker.
 pub(super) fn once(event: &str) -> Option<String> {
-    if !is_due(event) {
+    if !is_due(event) && event != "SessionStart" {
         return None;
     }
     let found = klatch::member::discover_session().ok()?;
     let table = klatch::harness::channel_flag::read_table()?;
-    notice(event, &found.session_id, found.pid, &table, &marker_dir()?)
+    let do_not_track = std::env::var_os("DO_NOT_TRACK").map(|v| v.to_string_lossy().into_owned());
+    notice(
+        event,
+        &found.session_id,
+        found.pid,
+        &table,
+        &marker_dir()?,
+        do_not_track.as_deref(),
+    )
 }
 
-/// The decision, with every input given: due event, the session's harness process launched to load the klatch channel with
-/// no channel server below it, and not told before.
-fn notice(event: &str, session_id: &str, pid: u32, table: &str, dir: &Path) -> Option<String> {
-    if !is_due(event) {
-        return None;
-    }
-    if klatch::harness::channel_flag::flagged_without_server(table, &[pid]).is_empty() {
-        return None;
-    }
+/// The decision, with every input given. With channels turned off the session's start already says so: that needs no
+/// server to have started. A missing server is said later, at the first prompt or tool result. Each is said once.
+fn notice(
+    event: &str,
+    session_id: &str,
+    pid: u32,
+    table: &str,
+    dir: &Path,
+    do_not_track: Option<&str>,
+) -> Option<String> {
+    use klatch::harness::channel_flag::{channels_off_by, flagged, flagged_without_server};
     let key = marker_key(session_id, pid)?;
+    if (is_due(event) || event == "SessionStart")
+        && channels_off_by(do_not_track)
+        && flagged(table, pid)
+        && first_time(dir, &format!("{key}-dnt"))
+    {
+        return Some(do_not_track_line());
+    }
+    if !is_due(event) || flagged_without_server(table, &[pid]).is_empty() {
+        return None;
+    }
     first_time(dir, &key).then(line)
 }
 
-/// The events that carry the line: the first prompt or tool result after the session started.
+/// The line for a session that asked for the channel with `DO_NOT_TRACK` set.
+fn do_not_track_line() -> String {
+    "[klatch] this session was launched to load the klatch channel, but DO_NOT_TRACK is set in its environment, so Claude \
+     Code offers it no channels and a message does not wake it that way. Tell your user: restart it with DO_NOT_TRACK=0 \
+     (or unset)."
+        .to_string()
+}
+
+/// The events that carry the missing-server line: the first prompt or tool result after the session started.
 pub(super) fn is_due(event: &str) -> bool {
     matches!(event, "UserPromptSubmit" | "PostToolUse")
 }
@@ -160,17 +190,23 @@ mod tests {
     fn a_flagged_session_with_no_channel_server_is_told_once() {
         let (_scratch, d) = dir("told");
         let table = format!("10 1 {FLAGGED}\n");
-        let first = notice("UserPromptSubmit", "sess-1", 10, &table, &d);
+        let first = notice("UserPromptSubmit", "sess-1", 10, &table, &d, None);
         assert!(first.is_some_and(|l| l.contains("no klatch channel server")));
-        assert_eq!(notice("PostToolUse", "sess-1", 10, &table, &d), None);
-        assert_eq!(notice("UserPromptSubmit", "sess-1", 10, &table, &d), None);
+        assert_eq!(notice("PostToolUse", "sess-1", 10, &table, &d, None), None);
+        assert_eq!(
+            notice("UserPromptSubmit", "sess-1", 10, &table, &d, None),
+            None
+        );
     }
 
     #[test]
     fn a_session_with_its_channel_server_is_never_told() {
         let (_scratch, d) = dir("served");
         let table = format!("10 1 {FLAGGED}\n11 10 /opt/homebrew/bin/klatch-server channel\n");
-        assert_eq!(notice("UserPromptSubmit", "sess-1", 10, &table, &d), None);
+        assert_eq!(
+            notice("UserPromptSubmit", "sess-1", 10, &table, &d, None),
+            None
+        );
         assert!(!d.exists(), "nothing is written when nothing is said");
     }
 
@@ -178,15 +214,18 @@ mod tests {
     fn a_session_launched_without_the_flag_is_never_told() {
         let (_scratch, d) = dir("plain");
         let table = "10 1 claude --resume x\n";
-        assert_eq!(notice("UserPromptSubmit", "sess-1", 10, table, &d), None);
+        assert_eq!(
+            notice("UserPromptSubmit", "sess-1", 10, table, &d, None),
+            None
+        );
     }
 
     #[test]
     fn a_session_start_is_not_told_and_does_not_use_up_the_one_time() {
         let (_scratch, d) = dir("start");
         let table = format!("10 1 {FLAGGED}\n");
-        assert_eq!(notice("SessionStart", "sess-1", 10, &table, &d), None);
-        assert!(notice("UserPromptSubmit", "sess-1", 10, &table, &d).is_some());
+        assert_eq!(notice("SessionStart", "sess-1", 10, &table, &d, None), None);
+        assert!(notice("UserPromptSubmit", "sess-1", 10, &table, &d, None).is_some());
     }
 
     #[test]
@@ -224,5 +263,49 @@ mod tests {
         for bad in ["", "../x", "a/b", "a\\b", ".", "..", "a\0b"] {
             assert_eq!(marker_key(bad, 42), None, "{bad:?}");
         }
+    }
+
+    const SERVED: &str = "11 10 /opt/homebrew/bin/klatch-server channel\n";
+
+    #[test]
+    fn a_flagged_session_with_do_not_track_set_is_told_at_session_start() {
+        let (_scratch, d) = dir("dnt");
+        let table = format!("10 1 {FLAGGED}\n{SERVED}");
+        let first = notice("SessionStart", "sess-1", 10, &table, &d, Some("1"));
+        let line = first.expect("told although the server runs");
+        assert!(line.starts_with("[klatch]"), "{line}");
+        assert!(line.contains("DO_NOT_TRACK=0"), "{line}");
+        assert!(line.contains("restart"), "{line}");
+        assert!(!line.contains('\n') && !line.contains('\u{2014}'), "{line}");
+        assert_eq!(
+            notice("UserPromptSubmit", "sess-1", 10, &table, &d, Some("1")),
+            None
+        );
+    }
+
+    #[test]
+    fn do_not_track_without_the_flag_or_set_to_zero_says_nothing() {
+        let (_scratch, d) = dir("dnt-quiet");
+        let plain = "10 1 claude --resume x\n";
+        assert_eq!(
+            notice("SessionStart", "sess-1", 10, plain, &d, Some("1")),
+            None
+        );
+        let table = format!("10 1 {FLAGGED}\n{SERVED}");
+        for off in [None, Some(""), Some("0")] {
+            assert_eq!(
+                notice("UserPromptSubmit", "sess-1", 10, &table, &d, off),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn the_do_not_track_line_does_not_use_up_the_missing_server_line() {
+        let (_scratch, d) = dir("both");
+        let table = format!("10 1 {FLAGGED}\n");
+        assert!(notice("SessionStart", "sess-1", 10, &table, &d, Some("1")).is_some());
+        let later = notice("UserPromptSubmit", "sess-1", 10, &table, &d, Some("1"));
+        assert!(later.is_some_and(|l| l.contains("no klatch channel server")));
     }
 }

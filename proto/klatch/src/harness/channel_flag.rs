@@ -56,6 +56,19 @@ pub fn flagged_without_server(table: &str, sessions: &[u32]) -> Vec<u32> {
         .collect()
 }
 
+/// Whether the session `pid` was launched to load the klatch channel, whatever runs below it (#3402).
+pub fn flagged(table: &str, pid: u32) -> bool {
+    rows(table)
+        .iter()
+        .any(|r| r.pid == pid && names_klatch_channel(&r.args))
+}
+
+/// Whether this value of `DO_NOT_TRACK` makes Claude Code report "Channels are not currently available" (#2784, seen in
+/// the #3167 lab): any value but unset, empty or `0`.
+pub fn channels_off_by(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
 /// Whether the session `pid` has the klatch channel: launched with the flag and running its server (#3251).
 pub fn has_channel(table: &str, pid: u32) -> bool {
     let rows = rows(table);
