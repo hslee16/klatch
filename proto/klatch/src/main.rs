@@ -1105,7 +1105,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
     // `tool`, `stop` and `compact` take their facts from flags and run in commands/session.rs
     if !matches!(
         cmd,
-        SessionCmd::Start { .. } | SessionCmd::Prompt { .. } | SessionCmd::End
+        SessionCmd::Start { .. } | SessionCmd::Prompt { .. } | SessionCmd::End { .. }
     ) {
         return Cmd::Session { cmd };
     }
@@ -1135,8 +1135,16 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
             json,
             source,
         } => hook("SessionStart", json, board, no_join, source),
-        SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false, None),
-        SessionCmd::End => hook("SessionEnd", false, None, false, None),
+        SessionCmd::Prompt { json, no_join } => hook("UserPromptSubmit", json, None, no_join, None),
+        SessionCmd::End {
+            checkpoint: consent,
+        } => {
+            let mut end = hook("SessionEnd", false, None, false, None);
+            if let AgentsCmd::Hook { checkpoint, .. } = &mut end {
+                *checkpoint = consent;
+            }
+            end
+        }
         SessionCmd::Tool { .. }
         | SessionCmd::Stop { .. }
         | SessionCmd::Compact { .. }

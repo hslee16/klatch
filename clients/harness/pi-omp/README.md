@@ -15,7 +15,7 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
   section on Pi, as one more part of the prompt list on omp. It never replaces the harness's own prompt and adds itself once.
   When the room's board lists a goal at that start, the team block (`klatch convention --team`) is added with it.
 
-- **Mail digest (#3078).** Before each prompt, and after each turn that ran tools, it asks `klatch hook` for the unread
+- **Mail digest (#3078).** Before each prompt, and after each turn that ran tools, it asks `klatch session prompt` for the unread
   messages (the same priority order, data label and budgets as the Claude Code hook; the extension also caps one digest at 4000
   bytes and a session at 48000) and hands them to the model as a hidden message: with the next prompt, or steered in before the
   next model call. After the last turn nothing is queued, since that would start another model call.
@@ -32,7 +32,7 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
 - **Compaction and shutdown (#3079).** After a compaction (`session_compact`) it writes the machine checkpoint (`klatch hook
   --checkpoint`) and tells the model once which claims it still holds, since it has forgotten. At the end of the session
   (`session_shutdown`; on Pi only a quit, not a reload, new session, resume or fork) it starts a detached
-  `klatch hook --event SessionEnd --checkpoint`, which frees the member's claims, marks it done in each room, ends its credential
+  `klatch session end --checkpoint`, which frees the member's claims, marks it done in each room, ends its credential
   and writes the final checkpoint, and returns at once: omp gives the handler 2 seconds, so the 90 second claim lease is the
   backstop when the process is cut off first. It runs in `--no-session` runs too.
 

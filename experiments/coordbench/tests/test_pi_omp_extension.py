@@ -299,7 +299,7 @@ class Mail(UnitBase):
         self.assertEqual(out["omp"]["message"]["customType"], "klatch-mail")
         self.assertIn("look at the parser", out["omp"]["message"]["content"])
         self.assertFalse(out["omp"]["message"]["display"])
-        self.assertIn("hook --no-join", calls)
+        self.assertIn("session prompt --no-join", calls)
 
     def test_no_mail_means_no_message(self):
         out, _, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
@@ -355,13 +355,13 @@ class Shutdown(UnitBase):
 
     def test_a_quit_ends_the_session_in_klatch_and_writes_the_final_checkpoint_without_waiting(self):
         self.drive({"start": {}, "shutdown": {"reason": "quit"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
-        # `hook --event SessionEnd` is what frees the member's claims, marks it done and ends its credential
-        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint --event SessionEnd" in lines(self.log)), lines(self.log))
+        # `session end` is what frees the member's claims, marks it done and ends its credential
+        self.assertTrue(wait_for(lambda: "session end --checkpoint" in lines(self.log)), lines(self.log))
 
     def test_a_reload_or_resume_keeps_the_claims(self):
         self.drive({"start": {}, "shutdown": {"reason": "resume"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
         time.sleep(1.5)
-        self.assertFalse([c for c in lines(self.log) if "SessionEnd" in c])
+        self.assertFalse([c for c in lines(self.log) if "session end" in c])
 
     def test_the_handler_returns_at_once_even_when_klatch_is_slow(self):
         slow = os.path.join(self.tmp.name, "slow-klatch")
@@ -380,9 +380,9 @@ class Shutdown(UnitBase):
         ran = {"turn": {"toolResults": [{}]}, "end": {"hasUI": True}}
         _, calls, _ = self.drive(dict(ran, shutdown={"reason": "quit"}), KLATCH_NAME="w1", KLATCH_BIN=self.bin,
                                  KLATCH_ROOM="team")
-        self.assertTrue(wait_for(lambda: any("SessionEnd" in c for c in lines(self.log))), lines(self.log))
+        self.assertTrue(wait_for(lambda: any("session end" in c for c in lines(self.log))), lines(self.log))
         time.sleep(1.5)
-        self.assertEqual(lines(self.log), ["hook --no-join --checkpoint --event SessionEnd"])
+        self.assertEqual(lines(self.log), ["session end --checkpoint"])
 
 
 @NEEDS_BIN
@@ -482,7 +482,7 @@ class RealKlatch(UnitBase):
         pidfile = os.path.join(self.tmp.name, "release.pid")
         slow = os.path.join(self.tmp.name, "slow-release-klatch")
         with open(slow, "w") as f:
-            f.write(f'#!/bin/sh\ncase "$*" in\n*SessionEnd*) echo $$ > "{pidfile}"; exec sleep 30 ;;\nesac\nexec "{KLATCH_BIN}" "$@"\n')
+            f.write(f'#!/bin/sh\ncase "$*" in\n*"session end"*) echo $$ > "{pidfile}"; exec sleep 30 ;;\nesac\nexec "{KLATCH_BIN}" "$@"\n')
         os.chmod(slow, 0o755)
 
         def klatch(*args):

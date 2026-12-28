@@ -40,10 +40,10 @@ const CLAIMS_TYPE = "klatch-claims";
 const WAKE_TYPE = "klatch-wake";
 // The most turns mail may start without a prompt from a person (#3078); after that it waits for the next prompt.
 const MAX_WAKES = 3;
-// Run detached at shutdown: `hook --event SessionEnd` frees every claim of the member, marks it done in each room and ends its
+// Run detached at shutdown: `session end` frees every claim of the member, marks it done in each room and ends its
 // credential, and `--checkpoint` writes the final checkpoint. omp gives a shutdown handler 2 seconds, so the handler only
 // starts this and returns; if the process is cut off, the claim lease is the backstop.
-const SESSION_END_ARGS = ["hook", "--no-join", "--checkpoint", "--event", "SessionEnd"];
+const SESSION_END_ARGS = ["session", "end", "--checkpoint"];
 
 function run(bin: string, args: string[], input?: string): string {
   return execFileSync(bin, args, {
@@ -70,12 +70,12 @@ export default function klatch(pi: any): void {
   let warned = false;
   let mailBytes = 0;
 
-  // The unread messages for this member, as `klatch hook` prints them for a prompt: it marks them read, keeps the
+  // The unread messages for this member, as `klatch session prompt` prints them: it marks them read, keeps the
   // priority order, labels them as data and applies its own budgets; the caps here are a second guard. Empty on any failure.
   const mail = (): string => {
     if (mailBytes >= MAIL_SESSION_BYTES) return "";
     try {
-      const text = run(bin, ["hook", "--no-join"], '{"hook_event_name":"UserPromptSubmit"}').trim();
+      const text = run(bin, ["session", "prompt", "--no-join"]).trim();
       if (!text) return "";
       const room = Math.min(MAIL_CALL_BYTES, MAIL_SESSION_BYTES - mailBytes);
       const out = cut(text, room);
@@ -289,9 +289,7 @@ export default function klatch(pi: any): void {
       unwatch();
       if (reason !== undefined && reason !== "quit") return;
       closed = true;
-      const child = spawn(bin, SESSION_END_ARGS, { detached: true, stdio: ["pipe", "ignore", "ignore"], env: process.env });
-      child.stdin.on("error", () => {});
-      child.stdin.end("{}");
+      const child = spawn(bin, SESSION_END_ARGS, { detached: true, stdio: "ignore", env: process.env });
       child.on("error", () => {});
       child.unref();
     } catch {}

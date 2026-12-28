@@ -20,7 +20,7 @@ CONVENTION = "[klatch convention v2] You share the room with others. UNIQUE-CONV
 MARK = "UNIQUE-CONVENTION-MARK"
 PING = "PING-FROM-W2"
 WROTE = "hello-from-fake-model"
-SESSION_END = "hook --no-join --checkpoint --event SessionEnd"
+SESSION_END = "session end --checkpoint"
 LIMIT = 90
 
 # `mail` is None, True (arrives while the first tool call runs) or "late" (waiting once the last request has been sent).
@@ -44,6 +44,8 @@ case "$1" in
           case "$in" in *"$FAKE_BLOCK_PATH"*) [ -n "$FAKE_BLOCK_PATH" ] && { echo "klatch: $FAKE_BLOCK_PATH is claimed by w2 (editing the parser); ask w2 or pick another file" >&2; exit 2; } ;; esac
           exit 0 ;;
         esac
+        ;;
+  session) [ "$2" = prompt ] || exit 0
         if [ -n "$FAKE_MAIL" ] && [ -f "$FAKE_MAIL" ]; then cat "$FAKE_MAIL"; rm -f "$FAKE_MAIL"; fi
         if [ -n "$FAKE_MAIL_AFTER" ] && grep -q '"turn": 1,' "$FAKE_MAIL_AFTER" 2>/dev/null; then echo %s; fi ;;
 esac
