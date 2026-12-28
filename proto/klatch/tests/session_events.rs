@@ -272,7 +272,13 @@ fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_
     let after = h.ok("dev2", &["session", "start"]);
     assert!(after.contains("[klatch team v1]"), "{after}");
     assert!(after.contains("wait-part"), "{after}");
-    // the full convention is there once as well, and the team block comes after the briefing
+    // the full convention is there once as well, and the team block follows it, before the briefing (#3399)
+    let at = |what: &str| after.find(what).unwrap_or_else(|| panic!("{what}: {after}"));
+    assert!(
+        at("[klatch convention v7]") < at("[klatch team v1]")
+            && at("[klatch team v1]") < at("[briefing lobby]"),
+        "{after}"
+    );
     assert_eq!(
         after.matches("[klatch convention v7]").count(),
         1,

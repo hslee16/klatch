@@ -113,8 +113,10 @@ fn own_lines(s: &SessionStart, lobby_refused: bool) -> String {
     out
 }
 
-/// The session-start part of a hook: housekeeping, the lobby, the open asks nobody has claimed, the convention and
-/// the boards. Returns the text for the model and the notice for the human.
+/// The session-start part of a hook: housekeeping, the lobby, the convention, the open asks nobody has claimed and
+/// the boards. Returns the text for the model and the notice for the human. The standing text (the convention, then the
+/// team block) comes first and is the same at every start of a member in a room, so a provider that caches a prompt by
+/// its prefix can reuse it; ages, counts and messages come after it (#3399).
 pub fn session_start(s: &SessionStart) -> Result<(String, Option<String>)> {
     use crate::domain::{budget, printed_len};
     let t = s.t;
@@ -159,27 +161,21 @@ pub fn session_start(s: &SessionStart) -> Result<(String, Option<String>)> {
     } else {
         String::new()
     };
-    // A briefed room with an open goal also carries the team block (#3056), after the briefing and counted in the budget.
+    // A briefed room with an open goal also carries the team block (#3056), after the convention and counted in the budget.
     let team = if briefs && !outside {
         team_text(s, &rooms)
     } else {
         String::new()
     };
-    let (mut text, refused_len) = refused_text(&d);
+    let (refused, refused_len) = refused_text(&d);
     let own = own_lines(s, lobby_refused);
-    text.push_str(&own);
     let refused_len = refused_len + printed_len(&own);
     let digest_budget = budget::DIGEST_MAX_BYTES.min(budget::HOOK_MAX_BYTES.saturating_sub(
         printed_len(&taught) + printed_len(&briefing) + printed_len(&team) + refused_len,
     ));
-    text.push_str(&crate::domain::render_hook_within(
-        &d.rooms,
-        d.now,
-        digest_budget,
-    ));
-    text.push_str(&taught);
-    text.push_str(&briefing);
-    text.push_str(&team);
+    let digest = crate::domain::render_hook_within(&d.rooms, d.now, digest_budget);
+    // Standing text first (#3399): nothing that changes from one start to the next may come before `team`.
+    let mut text = [taught, team, refused, own, digest, briefing].concat();
     // A room named by `--board` that is not briefed keeps its board.
     if !briefs {
         for room in &boards {
@@ -312,4 +308,67 @@ fn own_scope_differs(s: &SessionStart) -> bool {
             ms.iter()
                 .any(|m| m.name == s.me && m.place.as_ref().is_some_and(|p| p.scope_differs))
         })
+}
+
+#[cfg(test)]
+mod stable_text_tests {
+    use super::*;
+    use crate::domain::{Principal, team_convention};
+    use crate::gateway::areas::*;
+    use crate::gateway::{AllowAll, Clock, Direct, Gateway};
+    use crate::store::SqliteStore;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct Tick(Rc<Cell<i64>>);
+    impl Clock for Tick {
+        fn now(&self) -> i64 {
+            self.0.get()
+        }
+    }
+
+    const BIN: &str = "/opt/klatch/klatch";
+
+    /// #3399: a provider's prompt cache matches a prefix, so the text that does not change comes first and whole, and
+    /// what carries an age, a count or a message comes after it.
+    #[test]
+    fn the_standing_text_is_the_same_prefix_when_the_clock_and_the_board_have_moved() {
+        let now = Rc::new(Cell::new(1000));
+        let g = Rc::new(Gateway::new(
+            SqliteStore::open_in_memory().unwrap(),
+            Tick(now.clone()),
+            AllowAll,
+        ));
+        let member = |name: &str| Direct::new(g.clone(), Principal::unattributed(name));
+        let start = || {
+            let t = member("ann");
+            session_start(&SessionStart {
+                t: &t,
+                me: "ann",
+                now: now.get(),
+                source: None,
+                board: None,
+                no_join: false,
+                bin: &|| Ok(BIN.into()),
+                join: &|room| t.join(room),
+            })
+            .unwrap()
+            .0
+        };
+        let bob = member("bob");
+        bob.join(DEFAULT_ROOM).unwrap();
+        bob.post(DEFAULT_ROOM, "goal: ship the parser").unwrap();
+        let first = start();
+        now.set(1000 + 7200);
+        bob.post(DEFAULT_ROOM, "@ann the lexer is ready").unwrap();
+        bob.post(DEFAULT_ROOM, "seeking: review: PR 12").unwrap();
+        let second = start();
+
+        assert!(second.contains("the lexer is ready"), "{second}");
+        assert_ne!(first, second, "the board moved, so the starts differ");
+        let standing = convention(BIN) + &team_convention(BIN, DEFAULT_ROOM);
+        for text in [&first, &second] {
+            assert!(text.starts_with(&standing), "{text}");
+        }
+    }
 }

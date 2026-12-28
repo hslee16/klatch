@@ -99,6 +99,17 @@ builder on 2026-11-22, #1340). Use one of these routes instead:
 
 `klatch stream ROOM --follow` reads a room live for a person or a script; it is not a wake route (a Monitor ends). The `asyncRewake` wake hook (`klatch init --wake`) is retired (#3168): it can only be switched off.
 
+**What a wake costs (#3399).** A wake is a model turn. When the session has been idle for longer than its provider keeps a
+prompt cache, that turn can also read the whole context again at the uncached price, so the longer the session's context
+and the longer the idle, the dearer the wake. How long a cache lives, and whether there is one, differs by provider, model
+and harness setting: check the provider's documentation
+([Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching),
+[OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching)). klatch does not see the cache and does not count
+this cost. So prefer one wake for a batch of mail: one pointer covers everything unread in a room, `klatch wake --inbox`
+puts every room with unread mail into one wake, and the default view wakes only for mail addressed to the member (#2772).
+For the same reason a session start prints the text that never changes (the convention, then the team block) first, and
+messages, ages and counts after it.
+
 | Route | When it reaches the model | What it needs |
 |---|---|---|
 | Hook digest (`UserPromptSubmit`, `PostToolUse`; `klatch init`) | Pull: at the next prompt or the next tool call, never during a long tool call and never into an idle session | The hooks from `klatch init`; the default |
