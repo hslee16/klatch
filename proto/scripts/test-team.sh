@@ -559,6 +559,15 @@ FAKE_CLAIMS="$fake/claims.txt" run_team start "$tasks" > "$work/out" 2>&1; rc=$?
 waitfor "$td/run/beta.exit"
 if [ "$rc" -eq 1 ] && grep -q "ticket #11 is already claimed by someone" "$work/out" && [ ! -d "$fake/claude-alpha" ]; then ok "a ticket:N claim held by another member blocks the launch like ticket #N does"; else bad "ticket:N claim rc=$rc: $(cat "$work/out")"; fi
 
+# --- a verified feed room replaces the builder's pr: and merged: posts (#3112, design item 734, option A); without one the old words stay
+feed_rules="$(cat "$here/AGENT-PR-RULES.md")"; feed_missing=""
+# shellcheck disable=SC2016
+for want in 'gh-watch status' 'who feed' 'credentialed' 'do not post `pr:` or `merged:`' 'still post `ready:`' 'Without that verified feed'; do
+  grep -qF -- "$want" <<< "$feed_rules" || feed_missing="$feed_missing [rules: $want]"
+  grep -qF -- "$want" <<< "$args" || feed_missing="$feed_missing [brief: $want]"
+done
+if [ -z "$feed_missing" ]; then ok "the brief and AGENT-PR-RULES.md drop pr: and merged: only where a verified feed room runs (#3112)"; else bad "feed room rule missing:$feed_missing"; fi
+
 # --- the dogfood protocol sentences are in the brief and in AGENT-PR-RULES.md (#1384, DOGFOOD.md section 4)
 rules="$(cat "$here/AGENT-PR-RULES.md")"
 dog_want=(

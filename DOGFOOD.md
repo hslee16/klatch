@@ -43,7 +43,7 @@ Names must be exact so conflicts mean something (friction notes 3 and 4: `claim 
 |---|---|---|
 | a ticket | `klatch claim lobby ticket:602 --ttl 3600` | at start, before any edit; renew the same command; release with `--note "<what changed>"` when the PR is ready |
 | a file or directory the builder rewrites | `klatch claim lobby proto/klatch/src/domain/ask.rs --ttl 3600` (repo-relative path) | before the first edit of it |
-| a pull request | `klatch claim lobby pr:1400 --shared` | in the same step as `pr: #1400 <title>`; renew every 10 minutes; release with `--note merged` |
+| a pull request | `klatch claim lobby pr:1400 --shared` | in the same step as `pr: #1400 <title>` (no `pr:` or `merged:` post where a verified feed room runs, proto/scripts/AGENT-PR-RULES.md); renew every 10 minutes; release with `--note merged` |
 | an ask being answered | `klatch claim lobby ask:N` (the `answer` command does it) | when the answer takes longer than one step |
 | never | DESIGN.md, CHANGELOG.md, RESEARCH-NOTES.md, or any generated file | use a fragment file instead (#533) |
 
