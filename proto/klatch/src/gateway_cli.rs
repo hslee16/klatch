@@ -245,6 +245,9 @@ pub fn run_call(
             if let Some(hint) = crate::domain::untracked_hint(body) {
                 writeln!(err, "{hint}")?;
             }
+            for note in talk::noted(client.take_addressed(), None) {
+                writeln!(err, "{note}")?;
+            }
         }
         Call::Read { room, peek, count } => read(client, (room, *peek, *count), (out, err))?,
         Call::Claim {
@@ -392,6 +395,9 @@ fn who(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod notes_tests;
 
 #[cfg(test)]
 pub(super) mod tests {
