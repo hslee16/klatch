@@ -17,6 +17,23 @@ pub mod admin;
 pub mod golden;
 pub mod pty;
 
+/// Starts a program a test has just written or copied (#3215). Linux refuses to run a file that some process holds
+/// open for writing (ETXTBSY), as a child forked by another test thread does for an instant.
+pub fn retry_while_busy<T>(mut start: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match start() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && std::time::Instant::now() < give_up =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+}
+
 /// The terminal text without the passphrase prompt lines (they are the terminal's, not the command's output).
 pub fn without_prompts(text: &str) -> String {
     text.split_inclusive('\n')
