@@ -1,0 +1,1 @@
+- `klatch init --harness pi|omp` writes nothing when the `pi` or `omp` on `PATH` is a version the extension was not tested on, unless `--force`; `--uninstall` also removes the directories the install made, when they are still empty (#3081).
