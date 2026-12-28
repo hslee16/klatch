@@ -561,6 +561,7 @@ if [ "$rc" -eq 1 ] && grep -q "ticket #11 is already claimed by someone" "$work/
 
 # --- a verified feed room replaces the builder's pr: and merged: posts (#3112, design item 734, option A); without one the old words stay
 feed_rules="$(cat "$here/AGENT-PR-RULES.md")"; feed_missing=""
+# shellcheck disable=SC2016
 for want in 'gh-watch status' 'who feed' 'credentialed' 'do not post `pr:` or `merged:`' 'still post `ready:`' 'Without that verified feed'; do
   grep -qF -- "$want" <<< "$feed_rules" || feed_missing="$feed_missing [rules: $want]"
   grep -qF -- "$want" <<< "$args" || feed_missing="$feed_missing [brief: $want]"
