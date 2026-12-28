@@ -1,4 +1,4 @@
-<!-- DRAFT (#3060). Coordination section for arm K1P: arm K1 plus one patience rule (wait at most 60 seconds for a helper, then do the work yourself). Nothing else differs from K1.
+<!-- Registered 2026-12-27 (#3060). Coordination section for arm K1P: arm K1 plus one patience rule (wait at most 60 seconds for a helper, then do the work yourself). Nothing else differs from K1.
 {{KLATCH}} is the absolute path of the klatch binary; {{ROOM}} is the room name. The environment variables KLATCH_NAME,
 KLATCH_HOME and KLATCH_KEY_DIR are already set for you. -->
 Arm K1P. You can talk to the others through a klatch room named {{ROOM}}, with the command `{{KLATCH}}`. Nothing is

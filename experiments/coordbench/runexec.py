@@ -164,7 +164,7 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
     def init_klatch_members(self):
         self.kenv = {"KLATCH_HOME": self.khome, "KLATCH_KEY_DIR": self.kkeys, "KLATCH_BIN": self.a.klatch_bin or "",
                      "KLATCH_RUN_DIR": self.scratch}
-        if self.arm.startswith("K") and self.arm != "K1":
+        if self.arm.startswith("K") and self.arm not in ("K1", "K1P"):
             # one init per working directory: in a shared tree the hooks it writes are the same for everyone, and each
             # agent's process names itself with KLATCH_NAME (set below)
             for name, clone in (list(self.clones.items())[:1] if self.is_shared else self.clones.items()):
