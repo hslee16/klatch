@@ -1,5 +1,11 @@
 name: Linux mutants
 
+# cargo-mutants on an ubuntu runner, started by hand. Two uses:
+#   gh workflow run linux-mutants.yml -f module=domain-security -f shards=8 -f max_parallel=2
+# runs a module of proto/scripts/mutants (the security modules; #2293, owner decision 2026-12-27), split into shards of
+# one job each, against the library's unit tests with nextest. Its numbers are Linux numbers: label them so. A survivor
+# of the library tests may be caught by an integration test, so run it again on the whole suite before writing a test.
+# Without `module` it does what it was made for:
 # cargo-mutants on keys::linux (proto/klatch/src/keys/linux.rs) on Linux (#1602 item 2; follows #723). That file is not
 # compiled on macOS, so its mutation survivors cannot be found on a developer laptop. Run by hand; it is not on pull
 # requests, has no schedule and no push trigger (the human's rule, 2026-11-14: CI stays lightweight; owner decision on
@@ -29,6 +35,18 @@ on:
         description: 'Test name filter for each mutant (default keys:: runs the 127 key tests in about 6 s; empty runs the whole suite, about 9 min per mutant)'
         type: string
         default: 'keys::'
+      module:
+        description: 'A module of proto/scripts/mutants (gateway-policy, gateway-claims, store-claims, domain-security, ...); file and tests are then ignored'
+        type: string
+        default: ''
+      shards:
+        description: 'With module: split its mutants into this many jobs (1 to 20; about 100 mutants a job)'
+        type: string
+        default: '1'
+      max_parallel:
+        description: 'With module: jobs of this run at one time (1 to 4), so pull request checks keep their runners'
+        type: string
+        default: '2'
 
 permissions:
   contents: read
@@ -37,8 +55,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  mutants:
+  plan:
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      shard: ${{ steps.plan.outputs.shard }}
+      shards: ${{ steps.plan.outputs.shards }}
+      parallel: ${{ steps.plan.outputs.parallel }}
+    steps:
+      - id: plan
+        env:
+          MODULE: ${{ inputs.module }}
+          SHARDS: ${{ inputs.shards }}
+          PARALLEL: ${{ inputs.max_parallel }}
+        run: |
+          case "$SHARDS" in [1-9] | 1[0-9] | 20) ;; *) echo "shards must be 1 to 20, got: $SHARDS" >&2; exit 2 ;; esac
+          case "$PARALLEL" in [1-4]) ;; *) echo "max_parallel must be 1 to 4, got: $PARALLEL" >&2; exit 2 ;; esac
+          [ -n "$MODULE" ] || SHARDS=1
+          {
+            echo "shard=$(seq 0 $((SHARDS - 1)) | jq -cs .)"
+            echo "shards=$SHARDS"
+            echo "parallel=$PARALLEL"
+          } >> "$GITHUB_OUTPUT"
+
+  mutants:
+    needs: plan
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shard) }}
     # 65 mutants of keys::linux took over 180 minutes (run 47541833802 was cancelled at 42 of 65); the hosted maximum is 360
     timeout-minutes: 350
     defaults:
@@ -52,9 +99,15 @@ jobs:
           workspaces: proto
 
       - name: Install cargo-mutants (pinned)
-        run: cargo install cargo-mutants --version 25.3.1 --locked
+        run: cargo install cargo-mutants --version 27.1.0 --locked
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        if: inputs.module != ''
+        with:
+          tool: nextest
 
       - name: Check the file input
+        if: inputs.module == ''
         env:
           FILE: ${{ inputs.file }}
           TESTS: ${{ inputs.tests }}
@@ -71,8 +124,18 @@ jobs:
       - name: List the mutants
         env:
           FILE: ${{ inputs.file }}
+          MODULE: ${{ inputs.module }}
         run: |
-          cargo mutants --list --config .cargo/mutants.toml --file "$FILE" > "$RUNNER_TEMP/list.txt"
+          # one glob a line: the module's files, or the file input
+          if [ -n "$MODULE" ]; then
+            ../scripts/mutants --globs "$MODULE" > "$RUNNER_TEMP/globs.txt"
+            FILE="module $MODULE"
+          else
+            printf '%s\n' "$FILE" > "$RUNNER_TEMP/globs.txt"
+          fi
+          files=()
+          while IFS= read -r g; do files+=(--file "$g"); done < "$RUNNER_TEMP/globs.txt"
+          cargo mutants --list --config .cargo/mutants.toml "${files[@]}" > "$RUNNER_TEMP/list.txt"
           n="$(wc -l < "$RUNNER_TEMP/list.txt" | tr -d ' ')"
           head -n 5 "$RUNNER_TEMP/list.txt"
           echo "listed mutants: $n"
@@ -83,8 +146,10 @@ jobs:
 
       - name: Run cargo-mutants
         env:
-          FILE: ${{ inputs.file }}
+          MODULE: ${{ inputs.module }}
           TESTS: ${{ inputs.tests }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ needs.plan.outputs.shards }}
           # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
           # refuses a long one (unix socket path limit, #778)
           KLATCH_KEY_DIR: ${{ runner.temp }}/keys
@@ -92,21 +157,34 @@ jobs:
         run: |
           mkdir -p "$KLATCH_KEY_DIR" "$TMPDIR"
           # exit 2 (survivors) and 3 (timeouts) are the result, not a failure; 1 is a usage error, 4 a baseline failure
+          files=()
+          while IFS= read -r g; do files+=(--file "$g"); done < "$RUNNER_TEMP/globs.txt"
+          # a mutant can make code write without end; a file size limit (1 GiB) makes it fail instead of filling the disk
+          ulimit -f 1048576
+          args=(--in-place --no-shuffle --config .cargo/mutants.toml "${files[@]}" -o "$RUNNER_TEMP/out")
           rc=0
-          # --lib limits every cargo call to the library (the build too); the filter after -- goes to cargo test.
-          # $TESTS is left unquoted on purpose (empty means no filter); the check step allows only A-Za-z0-9_: in it
-          # shellcheck disable=SC2086
-          cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml --file "$FILE" -o "$RUNNER_TEMP/out" -C --lib -- $TESTS || rc=$?
+          if [ -n "$MODULE" ]; then
+            # the recipe of the macOS runs (#2293): library tests with nextest, one slice of the module per job
+            cargo mutants "${args[@]}" --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice --cargo-test-arg=--lib || rc=$?
+          else
+            # --lib limits every cargo call to the library (the build too); the filter after -- goes to cargo test.
+            # $TESTS is left unquoted on purpose (empty means no filter); the check step allows only A-Za-z0-9_: in it
+            # shellcheck disable=SC2086
+            cargo mutants "${args[@]}" -C --lib -- $TESTS || rc=$?
+          fi
           echo "cargo-mutants exit code $rc"
           case "$rc" in 0 | 2 | 3) exit 0 ;; *) exit "$rc" ;; esac
 
       - name: Summary
         if: always()
+        env:
+          MODULE: ${{ inputs.module }}
+          SHARD: ${{ matrix.shard }}
         run: |
           out="$RUNNER_TEMP/out/mutants.out"
           {
-            echo '### Linux mutants'
-            echo "listed: $(wc -l < "$RUNNER_TEMP/list.txt" 2> /dev/null | tr -d ' ')"
+            echo "### Linux mutants ${MODULE:-keys} shard $SHARD"
+            echo "listed (the whole module, all shards): $(wc -l < "$RUNNER_TEMP/list.txt" 2> /dev/null | tr -d ' ')"
             echo
             echo 'If caught + missed + unviable + timeout is below listed, the run was cut short: its survivors are incomplete.'
             echo
@@ -127,7 +205,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-mutants-out
+          name: linux-mutants-out-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/mutants.out
           if-no-files-found: warn
           retention-days: 30
