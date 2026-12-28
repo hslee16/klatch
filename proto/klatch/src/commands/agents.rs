@@ -289,9 +289,10 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     if let Some(line) = passive {
         append_line(&mut text, &line);
     }
-    // a session launched to load the channel that has no channel server is told once (#3214)
+    // a session launched to load the channel that cannot get one is told once, and so is the person (#3214, #3402)
     if let Some(line) = args.event.as_deref().and_then(super::channel_notice::once) {
         append_line(&mut text, &line);
+        append_line(notice.get_or_insert_default(), &line);
     }
     if let Some(why) = ctx.unreadable {
         let line = unread_line(why);
