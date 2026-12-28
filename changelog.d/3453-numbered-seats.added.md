@@ -1,0 +1,1 @@
+- Interactive Claude Code sessions that share a `KLATCH_NAME` no longer take each other's seat: the first is `name`, the next `name-2`, and each keeps its own (#3453). Sessions already running pick up a number at their next start.

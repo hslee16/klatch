@@ -22,6 +22,7 @@ mod codex_harness;
 pub mod custody;
 mod hook_input;
 mod identity;
+mod numbered;
 mod scope;
 pub mod seat;
 pub mod seat_dynamic;
@@ -192,6 +193,9 @@ pub struct Call {
     pub hook: bool,
     /// The SessionEnd hook.
     pub session_end: bool,
+    /// The channel server: it starts with its session and speaks as it, so it settles the session's numbered seat
+    /// itself (#3453).
+    pub channel: bool,
 }
 
 /// A caller settled and a gateway opened for it: the store (encrypted, keyed from the keystore or `KLATCH_KEY_DIR`),
