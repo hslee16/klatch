@@ -110,16 +110,16 @@ fn utc_start(pid: u32) -> String {
 fn fake_claude(dir: &Path) -> std::process::Child {
     let program = dir.join("claude");
     std::fs::copy(env!("CARGO_BIN_EXE_klatch"), &program).unwrap();
-    Command::new(&program)
+    let mut command = Command::new(&program);
+    command
         .args(["serve", "--stdio"])
         .env("KLATCH_NAME", "fake")
         .env("KLATCH_HOME", dir.join("fake-home"))
         .env("KLATCH_KEY_DIR", dir.join("fake-keys"))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap()
+        .stderr(Stdio::null());
+    common::retry_while_busy(|| command.spawn()).unwrap()
 }
 
 #[test]

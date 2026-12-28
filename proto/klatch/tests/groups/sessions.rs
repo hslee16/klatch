@@ -40,6 +40,8 @@ mod session_end;
 mod session_start_budget;
 #[path = "../sessions.rs"]
 mod sessions;
+#[path = "../spawn_busy.rs"]
+mod spawn_busy;
 #[path = "../subagent_identity.rs"]
 mod subagent_identity;
 #[path = "../subagent_name.rs"]
