@@ -521,6 +521,10 @@ good result (every check passes), and runs the board instrument on a double clai
 other (not reported). Any miss refuses the suite before anything is spent. Each record carries `canaries` and each ledger
 row ends in `canaries ok`. A new fixture needs an entry in `canary.CANARIES`. The fake driver runs none.
 
+The report says how many real-driver runs ran their canaries in the same session (`canaryshare.py`; target: all). The
+`klatch stats --check` counters have their canaries in `proto/klatch/src/domain/stats_check/tests.rs`; a counter without
+one fails the test run.
+
 ## Fake agents
 
 `fake_agent.py` reads a JSON script (the fixture's `fake.json`, or `--fake-script`) and performs file edits, git and klatch

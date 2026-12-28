@@ -1,0 +1,1 @@
+- `klatch stats --check` counters each have a canary test (a fault it must report and a healthy room it must not), and the coordbench report says how many real-driver runs ran their canaries in the same session (#3073).

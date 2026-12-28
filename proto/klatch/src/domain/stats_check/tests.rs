@@ -355,3 +355,124 @@ fn more_held_prs_than_the_rooms_cap_is_a_finding() {
     r.pr_cap = None;
     assert_eq!(r.check(), Vec::<String>::new(), "no cap");
 }
+
+/// One canary of a counter (#3073): a room the rule must report and the same room with the fault put right.
+struct Canary {
+    rule: &'static str,
+    broken: Room,
+    healthy: Room,
+}
+
+/// `make` builds the faulty room; `fix` removes the one fault from another of the same.
+fn pair(rule: &'static str, make: impl Fn() -> Room, fix: impl FnOnce(&mut Room)) -> Canary {
+    let mut healthy = make();
+    fix(&mut healthy);
+    Canary {
+        rule,
+        broken: make(),
+        healthy,
+    }
+}
+
+fn canaries() -> Vec<Canary> {
+    let two_parts = || Room {
+        goals: vec![goal(&[PartState::Done, PartState::Held("bo".into())])],
+        goal_times: vec![times(400, &[Some((100, "al")), None])],
+        members: vec![member("bo", 0, None)],
+        history: vec![msg(5, "bo", "x", 0)],
+        ..Room::default()
+    };
+    let waiting = || Room {
+        goals: vec![goal(&[PartState::Held("bo".into())])],
+        goal_times: vec![times(1000, &[None])],
+        members: vec![member("bo", 0, None), member("cy", 0, None)],
+        history: vec![msg(5, "bo", "x", 0), msg(6, "cy", "x", 1000)],
+        ..Room::default()
+    };
+    vec![
+        pair(
+            "silent_member",
+            || working(1000),
+            |r| r.members[0].last_seen = NOW,
+        ),
+        pair("silent_room", || working(2000), |r| r.history[0].ts = NOW),
+        pair(
+            "unanswered_ask",
+            || Room {
+                asks: vec![ask(1, "al", 1000)],
+                ..Room::default()
+            },
+            |r| r.asks[0].ts = NOW,
+        ),
+        pair(
+            "unanswered_mention",
+            || Room {
+                members: vec![member("bo", 0, None)],
+                history: vec![msg(1, "al", "@bo look", 1000)],
+                ..Room::default()
+            },
+            |r| r.history.push(msg(2, "bo", "x", 0)),
+        ),
+        pair(
+            "stale_claim",
+            || Room {
+                claims: vec![claim("x", "al")],
+                members: vec![member("al", 4000, None)],
+                ..Room::default()
+            },
+            |r| r.members[0].last_seen = NOW,
+        ),
+        pair(
+            "pr_cap",
+            || Room {
+                claims: vec![claim("pr:1", "al"), claim("pr:2", "al")],
+                members: vec![member("al", 0, None)],
+                pr_cap: Some(1),
+                ..Room::default()
+            },
+            |r| r.pr_cap = Some(2),
+        ),
+        pair("idle_part", || working(1000), |r| r.history[0].ts = NOW),
+        pair("straggler", two_parts, |r| {
+            r.goal_times = vec![times(400, &[Some((200, "al")), None])];
+        }),
+        pair("idle_members", waiting, |r| r.members.truncate(1)),
+        pair(
+            "status_share",
+            || Room {
+                messages: 20,
+                status: 11,
+                ..Room::default()
+            },
+            |r| r.status = 0,
+        ),
+    ]
+}
+
+#[test]
+fn every_counter_fires_on_its_fault_and_not_without_it() {
+    for c in canaries() {
+        let (broken, healthy) = (c.broken.rules_hit(), c.healthy.rules_hit());
+        assert!(
+            broken.iter().any(|r| r == c.rule),
+            "{}: the fault is not reported: {broken:?}",
+            c.rule
+        );
+        assert!(
+            healthy.iter().all(|r| r != c.rule),
+            "{}: reported without the fault: {healthy:?}",
+            c.rule
+        );
+    }
+}
+
+#[test]
+fn no_counter_is_without_a_canary() {
+    let printed: std::collections::BTreeSet<&str> = include_str!("../stats_check.rs")
+        .split('"')
+        .filter_map(|s| s.split_once(" room={").map(|(name, _)| name))
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c == '_' || c.is_ascii_lowercase()))
+        .collect();
+    let covered: std::collections::BTreeSet<&str> = canaries().iter().map(|c| c.rule).collect();
+    assert_eq!(printed, covered);
+}
