@@ -72,5 +72,54 @@ plan() { # MODULE SHARDS ONLY: run the plan step's script, print its outputs
 got="$(plan domain-security 3 '') $(plan domain-security 8 0) $(plan domain-security 8 7) $(plan domain-security 8 8) $(plan domain-security 8 '1,2')"
 if [ "$got" = 'shard=[0,1,2] shard=[0] shard=[7] refused refused' ]; then ok "one shard of a module can run alone"; else bad "plan: $got"; fi
 
+# a module with files of the binary runs the binary's unit tests too, or every mutant there is listed as missed (#3461)
+got=""
+for m in domain-security custody keys archive gateway-claims; do got="$got $m:$("$mutants" --targets "$m" 2>&1 | tr '\n' ' ')"; done
+if [ "$got" = ' domain-security:--lib  custody:--lib  keys:--lib  archive:--lib --bin=klatch  gateway-claims:--lib --bin=klatch ' ]; then
+  ok "--targets names the binary for a module with binary files"; else bad "--targets:$got"; fi
+"$mutants" --targets no-such-module > /dev/null 2>&1
+if [ $? -eq 2 ]; then ok "--targets refuses an unknown module"; else bad "--targets with an unknown module must exit 2"; fi
+if grep -q 'scripts/mutants --targets' "$workflow" && ! grep -q -- '--cargo-test-arg=--lib' "$workflow"; then
+  ok "the workflow takes its test targets from the module table"; else bad "the workflow does not read the test targets"; fi
+
+# the memory limit of local runs (#3457). The stand-in stops by itself at 400 MB, so a broken guard never runs away.
+guard="$here/mem-guard"
+cat > "$tmp/eat.py" << 'EOF'
+import os, sys, time
+kept = []
+for _ in range(int(sys.argv[2]) // 20):
+    kept.append(b"x" * (20 * 1024 * 1024))
+    time.sleep(0.05)
+time.sleep(float(sys.argv[3]))
+open(sys.argv[1], "w").write("survived")
+EOF
+gone() { ! pgrep -f "$tmp/eat.py" > /dev/null; }
+MUTANTS_MAX_MEM_MB=100 "$guard" python3 -I "$tmp/eat.py" "$tmp/one" 400 1 > /dev/null 2> "$tmp/err"
+rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$tmp/one" ] && grep -q '^mem-guard: killed' "$tmp/err" && gone; then
+  ok "mem-guard kills a process over the limit and fails"; else bad "over the limit: rc $rc $(cat "$tmp/err")"; fi
+# shellcheck disable=SC2016 # expanded by the inner shell, or matched as it stands
+MUTANTS_MAX_MEM_MB=100 "$guard" sh -c 'python3 -I "$1" "$2" 400 1; exit 0' sh "$tmp/eat.py" "$tmp/two" > /dev/null 2> "$tmp/err"
+rc=$?
+if [ "$rc" -ne 0 ] && [ ! -e "$tmp/two" ] && gone; then
+  ok "mem-guard kills a child over the limit and fails the run"; else bad "child over the limit: rc $rc $(cat "$tmp/err")"; fi
+# shellcheck disable=SC2016 # expanded by the inner shell, or matched as it stands
+MUTANTS_MAX_MEM_MB=500 "$guard" sh -c 'python3 -I "$1" "$2" 20 0; exit 7' sh "$tmp/eat.py" "$tmp/three" 2> "$tmp/err"
+rc=$?
+if [ "$rc" -eq 7 ] && [ -e "$tmp/three" ] && [ ! -s "$tmp/err" ]; then
+  ok "mem-guard passes on the status of a run under the limit"; else bad "under the limit: rc $rc $(cat "$tmp/err")"; fi
+MUTANTS_MAX_MEM_MB=500 "$guard" python3 -I "$tmp/eat.py" "$tmp/four" 20 30 > /dev/null 2>&1 &
+pid=$!
+for _ in $(seq 100); do gone || break; sleep 0.05; done
+kill -TERM "$pid"
+wait "$pid"
+for _ in $(seq 100); do gone && break; sleep 0.05; done
+if gone && [ ! -e "$tmp/four" ]; then ok "ending mem-guard ends what it runs"; else bad "mem-guard left its process behind"; pkill -9 -f "$tmp/eat.py"; fi
+MUTANTS_MAX_MEM_MB=lots "$guard" true > /dev/null 2>&1
+if [ $? -eq 2 ]; then ok "mem-guard refuses a limit that is not a number"; else bad "a bad limit must exit 2"; fi
+# shellcheck disable=SC2016 # expanded by the inner shell, or matched as it stands
+if grep -qF '"CARGO_TARGET_${host}_RUNNER=$tree/proto/scripts/mem-guard"' "$mutants"; then
+  ok "a local run puts its test binaries under mem-guard"; else bad "a local run has no memory limit"; fi
+
 [ "$fails" -eq 0 ] && echo "test-mutants: all passed"
 exit $((fails > 0))

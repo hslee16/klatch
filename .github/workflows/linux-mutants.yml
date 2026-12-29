@@ -3,8 +3,8 @@ name: Linux mutants
 # cargo-mutants on an ubuntu runner, started by hand. Two uses:
 #   gh workflow run linux-mutants.yml -f module=domain-security -f shards=8 -f max_parallel=2
 # runs a module of proto/scripts/mutants (the security modules; #2293, owner decision 2026-12-27), split into shards of
-# one job each, against the library's unit tests with nextest. Its numbers are Linux numbers: label them so. A survivor
-# of the library tests may be caught by an integration test, so run it again on the whole suite before writing a test.
+# one job each, against the unit tests (the library's, and the binary's when the module has its files) with nextest. Its numbers are Linux numbers: label them so. A survivor
+# of the unit tests may be caught by an integration test, so run it again on the whole suite before writing a test.
 # `-f only=N` runs one shard of the module alone, and the live log names each mutant as it starts (#3444): a runner that is
 # lost takes its log with it, so watch the job while it runs.
 # Without `module` it does what it was made for:
@@ -180,9 +180,12 @@ jobs:
           args=(--in-place --no-shuffle --config .cargo/mutants.toml "${files[@]}" -o "$RUNNER_TEMP/out")
           rc=0
           if [ -n "$MODULE" ]; then
-            # the recipe of the macOS runs (#2293): library tests with nextest, one slice of the module per job
+            # the recipe of the macOS runs (#2293): unit tests with nextest, one slice of the module per job. A module with
+            # files of the binary runs the binary's unit tests too (#3461); integration tests are not run either way
+            targets=()
+            while IFS= read -r t; do targets+=(--cargo-test-arg="$t"); done < <(../scripts/mutants --targets "$MODULE")
             # the live log names each mutant as it starts (#3444)
-            cargo mutants "${args[@]}" -L debug --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice --cargo-test-arg=--lib 2>&1 \
+            cargo mutants "${args[@]}" -L debug --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice "${targets[@]}" 2>&1 \
               | ../scripts/mutants --names
             rc=${PIPESTATUS[0]}
           else

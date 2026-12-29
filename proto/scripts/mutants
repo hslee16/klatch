@@ -6,12 +6,14 @@
 #
 #   proto/scripts/mutants --list                 the modules and how many mutants each has
 #   proto/scripts/mutants --globs MODULE         print the module's file globs (linux-mutants.yml reads them)
+#   proto/scripts/mutants --targets MODULE       print the cargo test targets for it (linux-mutants.yml reads them)
 #   proto/scripts/mutants --names                filter `cargo mutants -L debug`: name each mutant as it starts
 #   proto/scripts/mutants --unplaced [SRC]       split files of measured modules that are in none and not left out
 #   proto/scripts/mutants --left-out             those left out by name, with the reason
 #   proto/scripts/mutants MODULE...              run these modules, one after the other
 #   proto/scripts/mutants --file GLOB MODULE     only the files of the module that match GLOB (for a long module)
 #   proto/scripts/mutants --summary [MODULE...]  print the counts of the last run of each module (default: all)
+#   MUTANTS_MAX_MEM_MB=8192 proto/scripts/mutants ...  memory limit of one test process (default 4096; mem-guard)
 #   MUTANTS_DIR=/path proto/scripts/mutants ...  where the copies and the results go (default $TMPDIR/klatch-mutants)
 #   MUTANTS_MIN_FREE_GB=40 proto/scripts/mutants ...  refuse to start with less free disk than this (default 40)
 #
@@ -68,6 +70,20 @@ src/store/sqlite/claim_lapses.rs a record of lapsed claims for reports, decides 
 EOF
 }
 
+# The test targets a module needs when only unit tests are run (linux-mutants.yml): the library, and the binary too when
+# a file of the module belongs to it, or every mutant there is listed as missed (#3461). Integration tests are in neither.
+targets_of() {
+  local f top src="$repo/proto/klatch/src"
+  echo "--lib"
+  for f in $(set -f; module_files "$1"); do
+    top="${f#src/}" top="${top%%/*}" top="${top%.rs}"
+    if grep -qE "^(pub(\([a-z]+\))? )?mod $top;" "$src/main.rs" && ! grep -qE "^(pub(\([a-z]+\))? )?mod $top;" "$src/lib.rs"; then
+      echo "--bin=klatch"
+      return
+    fi
+  done
+}
+
 # The split files of listed files that are in no module and not left out: x/*.rs, x_*.rs and *_x.rs beside x.rs (and
 # the singular of x). Test files are not counted. A split under an unrelated name is not seen.
 # stdin is the output of `cargo mutants -L debug`: keep what it prints without -L, add a line as each mutant starts (#3444)
@@ -102,7 +118,7 @@ unplaced() {
     | comm -23 - <({ printf '%s\n' "$listed"; left_out | cut -d' ' -f1; } | sort -u)
 }
 
-usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # counts from outcomes.json of a finished run
 summary_of() {
@@ -142,6 +158,8 @@ while [ $# -gt 0 ]; do
     --left-out) left_out; exit 0 ;;
     --names) name_running; exit 0 ;;
     --unplaced) unplaced "${2:-$(cd "$(dirname "$0")/../klatch/src" && pwd)}"; exit 0 ;;
+    --targets) module_files "${2:-}" > /dev/null || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
+      targets_of "$2"; exit 0 ;;
     --globs) files="$(module_files "${2:-}")" || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
       set -f # print the globs as they are, not the files they match here
       for g in $files; do echo "**/$g"; done; exit 0 ;;
@@ -194,6 +212,9 @@ export CARGO_PROFILE_TEST_DEBUG=0
 # limit (1 GiB, in 1 KiB units) makes such a mutant fail with an error instead of filling the disk
 ulimit -f 1048576 2> /dev/null || true
 unset KLATCH_NAME KLATCH_IDENTITY_FILE KLATCH_HOME 2> /dev/null || true
+# the same for memory: every test binary runs under mem-guard (#3457)
+host="$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')"
+[ -n "$host" ] || { echo "mutants: rustc did not name the host, so the tests cannot be put under mem-guard" >&2; exit 2; }
 
 failed=0
 for m in "${run[@]}"; do
@@ -222,7 +243,7 @@ for m in "${run[@]}"; do
   # a private short temp directory per module (#683): the tests' scratch directories and sockets land here, and it is removed
   # when the module ends, so nothing a killed or mutated test left behind outlives the module
   mtmp="$(mktemp -d "$tmp_root/klm.XXXXXX")" || exit 2
-  (cd "$tree/proto/klatch" && TMPDIR="$mtmp" cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml ${iter[@]+"${iter[@]}"} ${extra[@]+"${extra[@]}"} "${globs[@]}" -o "$out" > "$out/run.log" 2>&1)
+  (cd "$tree/proto/klatch" && export "CARGO_TARGET_${host}_RUNNER=$tree/proto/scripts/mem-guard" && TMPDIR="$mtmp" cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml ${iter[@]+"${iter[@]}"} ${extra[@]+"${extra[@]}"} "${globs[@]}" -o "$out" > "$out/run.log" 2>&1)
   rc=$?
   rm -rf "$mtmp"
   # exit 0 all caught, 2 some missed, 3 some timed out; anything else is a run that did not happen
