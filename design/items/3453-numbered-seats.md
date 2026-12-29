@@ -11,5 +11,17 @@ holder is ever displaced, `@name` reaches `name` only, and past the eighth the c
    found by the session id the harness sets; until a second number has ever been claimed it looks for nothing. The
    channel server settles the same number by the same rule, so it does not push the mail of another seat.
 
+   Second slice (2026-12-28). Two more sources of the base name, for discovered sessions (`--discover`) that count as
+   interactive. A name a person typed with `claude --name` (the registry says `nameSource` `user`; generated names say
+   `auto` or `derived`), when it is a valid member name, beats `KLATCH_NAME`. It is kept for the session's life
+   (policy `launch:<session>`), and a different `KLATCH_NAME` given to one command (a subagent's) still wins. With no
+   typed name at all, the base is the name of the repository directory (the nearest `.git` above the session's
+   directory; never the home directory), and a plain name another session uses is not taken over. A session that
+   already had another name keeps it. `KLATCH_SEAT=ephemeral` opts out of both.
+
+   Observed with Claude Code 2.1.358 (a throwaway session with an empty home): a `KLATCH_NAME` in a settings `env`
+   block overrides the one given at launch, so klatch never sees the launch value there. It does not read the harness
+   process's environment to recover it; `claude --name` is the way to name one session in such a repository.
+
    Left for later: Codex (nothing yet tells an interactive Codex session from `codex exec` without reading Codex's own
-   files), the name a person gave with `claude --name`, and the repository directory name as the base when none is typed.
+   files), and a live run.

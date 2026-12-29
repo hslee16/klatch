@@ -17,6 +17,9 @@ pub(super) struct Typed<'a> {
     pub name: String,
     /// From `KLATCH_NAME`, not `--as-member`: only that one is a base name.
     pub from_env: bool,
+    /// The base was not typed: it came from how the session was launched, so a plain name another session uses is
+    /// not taken over, and a session with no number left keeps the name it would have had.
+    pub derived: bool,
     pub stdin_session: Option<&'a str>,
     pub stdin: Option<&'a serde_json::Value>,
 }
@@ -43,7 +46,7 @@ pub(super) fn settle(store: &SqliteStore, call: Call, typed: Typed) -> Result<Op
             false => None,
         };
         let session = || found.or_else(|| std::env::var("CLAUDE_CODE_SESSION_ID").ok());
-        return command(store, base, call, session, &interactive).map(Some);
+        return command(store, (base, typed.derived), call, session, &interactive).map(Some);
     }
     let Some(sid) = typed.stdin_session else {
         return Ok(Some(typed.name));
@@ -65,6 +68,7 @@ pub(super) fn settle(store: &SqliteStore, call: Call, typed: Typed) -> Result<Op
         id: sid,
         starting: starts && field("source") != Some("compact"),
         now: at,
+        derived: typed.derived,
     };
     claim(store, base, &session, (numbering, starts, dynamic), &|| {
         interactive(sid)
@@ -88,6 +92,9 @@ fn claim(
             true => pick(store, base, session, interactive, &running)?,
             false => None,
         };
+        if picked.is_none() && session.derived {
+            return Ok(base.to_string());
+        }
         let name = picked.clone().unwrap_or_else(|| base.to_string());
         keep_running_holder(store, &name, session.id, session.now, &running)?;
         match at_hook_as(
@@ -117,7 +124,7 @@ fn held(e: &anyhow::Error) -> bool {
 /// channel server, which may start before them, settles it by the same rule.
 fn command(
     store: &dyn Store,
-    base: &str,
+    (base, derived): (&str, bool),
     call: Call,
     session: impl FnOnce() -> Option<String>,
     interactive: &dyn Fn(&str) -> bool,
@@ -134,6 +141,7 @@ fn command(
             id: &sid,
             starting: true,
             now: now(),
+            derived,
         };
         return claim(store, base, &session, (true, false, false), &|| true);
     }
@@ -147,6 +155,7 @@ pub(super) struct Session<'a> {
     /// another session took while it was away.
     pub starting: bool,
     pub now: i64,
+    pub derived: bool,
 }
 
 /// The name `session` acts under when it typed `base`: the one it already has, else (for an interactive session) the
@@ -196,7 +205,7 @@ fn free(
     let Some(seat) = store.seat_record(name)? else {
         // a number another session uses as a plain name is not taken over by making it a seat
         let other = store.session_of_member(name)?;
-        return Ok(name == base || other.is_none_or(|s| s == session.id));
+        return Ok((name == base && !session.derived) || other.is_none_or(|s| s == session.id));
     };
     if seat.holder == session.id {
         return Ok(true);
@@ -215,6 +224,7 @@ mod tests {
             id: sid,
             starting,
             now,
+            derived: false,
         };
         claim(store, "web", &session, (true, false, false), &|| true)
     }
@@ -224,7 +234,7 @@ mod tests {
             channel: true,
             ..Call::default()
         };
-        command(store, "web", call, || Some(sid.into()), &|_| true).unwrap()
+        command(store, ("web", false), call, || Some(sid.into()), &|_| true).unwrap()
     }
 
     #[test]
@@ -234,6 +244,20 @@ mod tests {
         store.spawn_seat("web-2", "web", 100).unwrap();
         store.note_session("plain", "web-3", 100).unwrap();
         assert_eq!(begin(&store, "s2", 101, true).unwrap(), "web-4");
+    }
+
+    #[test]
+    fn a_base_nobody_typed_does_not_take_over_a_plain_name() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        store.note_session("plain", "web", 100).unwrap();
+        let session = Session {
+            id: "s1",
+            starting: true,
+            now: 101,
+            derived: true,
+        };
+        let got = claim(&store, "web", &session, (true, false, false), &|| true);
+        assert_eq!(got.unwrap(), "web-2");
     }
 
     #[test]
@@ -271,7 +295,7 @@ mod tests {
     fn a_command_looks_for_no_session_until_a_second_number_exists() {
         let store = SqliteStore::open_in_memory().unwrap();
         let never = || -> Option<String> { panic!("no session is looked for") };
-        let got = command(&store, "web", Call::default(), never, &|_| true).unwrap();
+        let got = command(&store, ("web", false), Call::default(), never, &|_| true).unwrap();
         assert_eq!(got, "web");
     }
 }

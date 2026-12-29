@@ -40,6 +40,13 @@ pub fn parse_record(json: &str) -> Option<Record> {
     })
 }
 
+/// An interactive terminal session as its records show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interactive {
+    pub typed_name: Option<String>,
+    pub cwd: String,
+}
+
 pub trait Registry {
     /// The record filed under this pid, if there is a well formed one.
     fn record_for(&self, pid: u32) -> Option<Record>;
@@ -76,18 +83,27 @@ impl FsRegistry {
     /// Whether every record of `session` is of an interactive Claude Code session in a terminal (#3453): `claude -p`,
     /// the SDKs and the desktop app record another entrypoint. No record says no.
     pub fn interactive_cli(&self, session: &str) -> bool {
+        self.interactive(session).is_some()
+    }
+
+    /// What the records of an `interactive_cli` session say about its name and directory. The name is given only when
+    /// a person typed it (`nameSource` is `user`), not one the harness made up.
+    pub fn interactive(&self, session: &str) -> Option<Interactive> {
         let terminal = |pid: u32| {
             std::fs::read_to_string(self.dir.join(format!("{pid}.json")))
                 .ok()
                 .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                .is_some_and(|v| v["kind"] == "interactive" && v["entrypoint"] == "cli")
+                .filter(|v| v["kind"] == "interactive" && v["entrypoint"] == "cli")
         };
-        let records = self.records().0;
-        let mut own = records
-            .iter()
-            .filter(|r| r.session_id == session)
-            .peekable();
-        own.peek().is_some() && own.all(|r| terminal(r.pid))
+        let mut shown: Option<Interactive> = None;
+        for r in self.records().0.iter().filter(|r| r.session_id == session) {
+            let typed = terminal(r.pid)?["nameSource"] == "user";
+            shown = Some(Interactive {
+                typed_name: r.name.clone().filter(|_| typed),
+                cwd: r.cwd.clone(),
+            });
+        }
+        shown
     }
 
     /// `records`, with the records of the pids in `alive` (the pids of a readable process table, `None` when there is
