@@ -38,6 +38,7 @@ mod crossing_oversize_redaction;
 mod crossing_release_once;
 mod crossing_release_rechecks;
 mod crossing_release_stops;
+mod crossing_status;
 mod crossing_throttle;
 mod dead_holder;
 mod delivery_retry;

@@ -180,8 +180,13 @@ pub(crate) fn ensure_member_scope(
 
 /// The kind a member declares: the flag, else `KLATCH_KIND` when it is not empty (#301).
 pub(crate) fn declared_kind(flag: Option<&str>) -> Option<String> {
+    kind_from(flag, std::env::var("KLATCH_KIND").ok())
+}
+
+/// `declared_kind` with the variable's value passed in; an empty one declares nothing.
+fn kind_from(flag: Option<&str>, env: Option<String>) -> Option<String> {
     flag.map(str::to_string)
-        .or_else(|| std::env::var("KLATCH_KIND").ok().filter(|k| !k.is_empty()))
+        .or_else(|| env.filter(|k| !k.is_empty()))
 }
 
 /// Declare the caller's kind from `--member-kind` or `KLATCH_KIND` (#301): `bot`, `service` or `human`, or `off` to

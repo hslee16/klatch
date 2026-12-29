@@ -135,3 +135,55 @@ fn a_batch_answers_as_each_single_observation_would() {
     }
     assert_eq!(all[1].unwrap().verdict, Verdict::Gone);
 }
+
+/// A host with a file for every question, to see that the pass's host passes them on.
+struct Files;
+
+impl Host for Files {
+    fn now_ms(&self) -> u64 {
+        NOW
+    }
+    fn procs(&self) -> Option<Vec<ProcRow>> {
+        None
+    }
+    fn turn(&self, _: u32) -> Turn {
+        Turn {
+            status: None,
+            updated_ms: None,
+        }
+    }
+    fn transcript(&self, _: &Record) -> Option<FileMeta> {
+        Some(FileMeta {
+            len: 1,
+            modified_ms: 2,
+        })
+    }
+    fn task_output(&self, _: &Record) -> Option<FileMeta> {
+        Some(FileMeta {
+            len: 3,
+            modified_ms: 4,
+        })
+    }
+}
+
+#[test]
+fn a_listed_host_hands_out_its_rows_and_asks_the_host_for_files() {
+    let rec = crate::harness::parse_record(&format!(
+        r#"{{"pid":5000,"sessionId":"s","procStart":"{START}","pidDomain":"darwin"}}"#
+    ))
+    .unwrap();
+    let row = ProcRow {
+        pid: 5000,
+        ppid: 1,
+        state: 'S',
+        cpu_ms: 10,
+        elapsed_ms: None,
+    };
+    let listed = Listed {
+        inner: &Files,
+        rows: Some(vec![row]),
+    };
+    assert_eq!(listed.procs(), Some(vec![row]));
+    assert_eq!(listed.transcript(&rec).map(|f| f.len), Some(1));
+    assert_eq!(listed.task_output(&rec).map(|f| f.len), Some(3));
+}
