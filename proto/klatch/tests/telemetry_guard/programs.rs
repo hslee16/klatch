@@ -12,6 +12,7 @@ pub const TEST_ONLY_SPAWNERS: &[&str] = &[
     "src/harness/linux_real.rs",
     "src/harness/ps_snapshot/tests/orphan_tests.rs",
     "src/keys/linux/survivor_tests.rs",
+    "src/member/custody/guard_tests.rs",
     "src/member/custody/survivor_tests.rs",
     "src/member/identity/survivor_tests.rs",
     "src/store/encrypt/restore_crash_tests.rs",
