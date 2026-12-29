@@ -22,6 +22,7 @@ mod codex_harness;
 pub mod custody;
 mod hook_input;
 mod identity;
+mod launch;
 mod numbered;
 mod scope;
 pub mod seat;

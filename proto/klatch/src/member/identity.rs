@@ -461,11 +461,28 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     }
     let session_dir = session_dir_of(session.as_ref(), codex.as_ref());
     let codex_session = codex.as_ref().map(|c| c.id.clone());
+    // a name from how the session was launched is for discovered sessions only, never a spawned or opted-out one (#3453)
+    let launch =
+        discover && codex.is_none() && !super::seat::asked_dynamic() && !super::seat::opted_out();
+    let launched_session = || match (is_hook, call.channel) {
+        (true, _) => stdin_session.clone(),
+        (false, true) => discover_session().ok().map(|f| f.session_id),
+        (false, false) => std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
+    };
     // a typed name is a persistent seat, and interactive sessions that share it are numbered (#2771, #3453)
     let declared = match declared {
-        Some(name) => {
+        Some(mut name) => {
+            if launch
+                && who.as_member.is_none()
+                && let Some(sid) = launched_session()
+                && let Some(base) =
+                    super::launch::over_typed(store, &sid, &name, is_hook || call.channel)?
+            {
+                name = base;
+            }
             let typed = super::numbered::Typed {
                 name,
+                derived: false,
                 from_env: who.as_member.is_none(),
                 stdin_session: stdin_session.as_deref(),
                 stdin: input.value.as_ref(),
@@ -476,7 +493,27 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
                 None => return Ok(None),
             }
         }
-        None => None,
+        // no typed name: the session's seat is claimed and noted here, and it stays session evidence below
+        None => {
+            let cwd = input.value.as_ref().and_then(|v| v.get("cwd")?.as_str());
+            if launch
+                && (is_hook || call.channel)
+                && let Some(sid) = launched_session()
+                && let Some(base) = super::launch::untyped(store, &sid, cwd, call.session_end)?
+            {
+                let typed = super::numbered::Typed {
+                    name: base,
+                    derived: true,
+                    from_env: true,
+                    stdin_session: Some(&sid),
+                    stdin: input.value.as_ref(),
+                };
+                if super::numbered::settle(store, call, typed)?.is_none() {
+                    return Ok(None);
+                }
+            }
+            None
+        }
     };
     let probe = Probe {
         declared,
