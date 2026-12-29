@@ -65,6 +65,21 @@ fn the_default_claim_area_knows_no_notes_anchors_owners_ages_or_cycles() {
 }
 
 #[test]
+fn the_default_claim_area_counts_nothing_and_releases_at_a_moment_as_a_plain_release() {
+    let s = Minimal::default();
+    assert_eq!(s.release_passive_claims("alice", 5).unwrap(), 0);
+    assert_eq!(s.shorten_member_claims_in("r", "alice", 9).unwrap(), 0);
+    assert!(s.wait_cycles("r", 5).unwrap().is_empty());
+    assert!(s.claim_overwrites("r", 5).unwrap().is_empty());
+    assert!(s.lapsed_claims("r", 5, (0, 10)).unwrap().is_empty());
+    s.release_at("r", "alice", "p", 5).unwrap();
+    assert_eq!(
+        *s.released.borrow(),
+        vec![("r".to_string(), "alice".to_string(), "p".to_string())]
+    );
+}
+
+#[test]
 fn the_default_changes_report_every_other_members_claim_and_nothing_released() {
     let s = Minimal {
         live: vec![
