@@ -229,3 +229,50 @@ fn the_member_id_is_the_same_for_a_session_on_every_run_and_differs_between_sess
     assert_ne!(member_id_for("a", None), member_id_for("b", None));
     assert!(member_id_for("m", None).starts_with("m-"));
 }
+
+#[test]
+fn a_directory_that_becomes_a_repository_and_a_move_inside_one_are_both_recorded() {
+    let root = tmp("changes");
+    let s = store(&root);
+    let p = root.join("p");
+    std::fs::create_dir_all(&p).unwrap();
+    ensure_member_attrs(&s, "m", Some("sid-1"), Some(&dir(&p)), 1).unwrap();
+    assert_eq!(s.member_attrs("m").unwrap().unwrap().repository, "");
+    fake_repo(&root, "p");
+    ensure_member_attrs(&s, "m", Some("sid-1"), Some(&dir(&p)), 2).unwrap();
+    let in_repo = s.member_attrs("m").unwrap().unwrap();
+    assert_ne!(
+        in_repo.repository, "",
+        "the same directory, now a repository"
+    );
+    let deep = p.join("src/deep");
+    ensure_member_attrs(&s, "m", Some("sid-1"), Some(&dir(&deep)), 3).unwrap();
+    let moved = s.member_attrs("m").unwrap().unwrap();
+    assert_eq!(
+        (moved.repository, moved.directory),
+        (in_repo.repository, dir(&deep))
+    );
+}
+
+#[test]
+fn a_declared_kind_comes_from_the_flag_and_is_recorded_or_refused() {
+    use crate::gateway::{AllowAll, SystemClock};
+    assert_eq!(declared_kind(Some("bot")).as_deref(), Some("bot"));
+    assert_eq!(
+        kind_from(None, Some("service".into())).as_deref(),
+        Some("service")
+    );
+    assert_eq!(kind_from(None, Some(String::new())), None);
+    assert_eq!(kind_from(None, None), None);
+    let root = tmp("kind");
+    let gateway = Gateway::new(store(&root), SystemClock, AllowAll);
+    let who = Principal::unattributed("m");
+    let recorded = || {
+        store(&root)
+            .policy_get(&format!("{}m", crate::domain::KIND_KEY))
+            .unwrap()
+    };
+    assert!(declare_member_kind(&gateway, &who, "robot").is_err());
+    declare_member_kind(&gateway, &who, "bot").unwrap();
+    assert_eq!(recorded().as_deref(), Some("bot"));
+}

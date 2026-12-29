@@ -125,3 +125,11 @@ fn the_guard_sees_an_admin_act_before_it_happens() {
         Operation::Admin { ref action, .. } if action == "pause"
     ));
 }
+
+#[test]
+fn an_audit_filter_that_is_not_an_action_name_is_refused() {
+    let g = open();
+    let bad = g.admin_audit_page(&admin(), 10, Some("Not An Action"));
+    assert!(is_invalid(bad));
+    assert!(g.admin_audit_page(&admin(), 10, Some("close-room")).is_ok());
+}

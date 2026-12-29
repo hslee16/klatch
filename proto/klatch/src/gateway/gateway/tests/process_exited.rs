@@ -118,3 +118,70 @@ fn a_gateway_with_no_lease_source_has_no_exited_members() {
         .unwrap();
     assert!(g.exited_members(&alice(), "r").unwrap().is_empty());
 }
+
+/// A probe that says gone and writes down who it was asked about and at what millisecond.
+#[derive(Clone, Default)]
+struct Asked(Rc<RefCell<Vec<(String, u64)>>>);
+
+impl LeaseSource for Asked {
+    fn observe(&self, member: &str, _session: &str, now_ms: u64) -> Option<Observed> {
+        self.0.borrow_mut().push((member.to_string(), now_ms));
+        says(Verdict::Gone)
+    }
+}
+
+/// alice and bob in `r`, a session each for alice and for `ghost` (who is in no room); the clock is at second 100.
+fn asked() -> (Gateway<SpyStore>, Asked) {
+    let probe = Asked::default();
+    let g = open().with_leases(probe.clone());
+    g.join(&alice(), "r").unwrap();
+    g.join(&bob(), "r").unwrap();
+    for (session, member) in [("sess-a", "alice"), ("sess-g", "ghost")] {
+        g.store_for_tests()
+            .note_session(session, member, 0)
+            .unwrap();
+    }
+    (g, probe)
+}
+
+#[test]
+fn every_probe_is_given_the_clock_in_milliseconds() {
+    let (g, probe) = asked();
+    g.claim(&alice(), "r", &ClaimSpec::new("src/a", 500, ""))
+        .unwrap();
+    let claims = g.store.claims("r", 100).unwrap();
+    let members = g.store.members("r").unwrap();
+    let served = [crate::domain::Served {
+        ask: 1,
+        asker: "alice".into(),
+        answered: false,
+    }];
+    probe.0.borrow_mut().clear();
+    g.process_exited(&bob(), "r", "alice").unwrap();
+    g.exited_members(&bob(), "r").unwrap();
+    g.exited_askers(&served, &members, 100).unwrap();
+    g.dead_holder_events("r", &claims).unwrap();
+    let seen = probe.0.borrow();
+    assert_eq!(*seen, vec![("alice".to_string(), 100_000); 4]);
+}
+
+#[test]
+fn an_exited_asker_is_listed_once_and_only_while_a_member() {
+    let (g, probe) = asked();
+    let members = g.store.members("r").unwrap();
+    let served: Vec<_> = ["alice", "alice", "ghost"]
+        .iter()
+        .zip(1..)
+        .map(|(asker, ask)| crate::domain::Served {
+            ask,
+            asker: (*asker).into(),
+            answered: false,
+        })
+        .collect();
+    assert_eq!(
+        g.exited_askers(&served, &members, 100).unwrap(),
+        ["alice"],
+        "ghost left the room, alice asked twice"
+    );
+    assert!(probe.0.borrow().iter().all(|(m, _)| m == "alice"));
+}

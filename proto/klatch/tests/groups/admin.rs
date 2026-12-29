@@ -38,5 +38,7 @@ mod labels;
 mod leftover_generation;
 #[path = "../recreate_store.rs"]
 mod recreate_store;
+#[path = "../role_cli.rs"]
+mod role_cli;
 #[path = "../room_grantor.rs"]
 mod room_grantor;
