@@ -185,7 +185,10 @@ jobs:
             targets=()
             while IFS= read -r t; do targets+=(--cargo-test-arg="$t"); done < <(../scripts/mutants --targets "$MODULE")
             # the live log names each mutant as it starts (#3444)
-            cargo mutants "${args[@]}" -L debug --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice "${targets[@]}" 2>&1 \
+            # two stages (#3464): the module's own tests first, then only the survivors against every test
+            filters="$(../scripts/mutants --filters "$MODULE" | paste -sd, -)"
+            ../scripts/mutants-two-stage "$filters" "$RUNNER_TEMP/out" -- cargo mutants "${args[@]}" -L debug \
+              --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice "${targets[@]}" 2>&1 \
               | ../scripts/mutants --names
             rc=${PIPESTATUS[0]}
           else
@@ -203,6 +206,8 @@ jobs:
           MODULE: ${{ inputs.module }}
           SHARD: ${{ matrix.shard }}
         run: |
+          # a run killed in its second stage still reports what the first one caught (#3464)
+          ../scripts/mutants-two-stage --merge "$RUNNER_TEMP/out" || true
           out="$RUNNER_TEMP/out/mutants.out"
           {
             echo "### Linux mutants ${MODULE:-keys} shard $SHARD"

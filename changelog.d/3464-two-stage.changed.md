@@ -1,0 +1,1 @@
+- Mutation runs go in two stages: each mutant runs against the module's own tests first, and only the survivors run against the whole suite; the result is that of a full run (#3464).

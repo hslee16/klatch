@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# A mutation run in two stages (#3464), for proto/scripts/mutants and linux-mutants.yml.
+#
+#   mutants-two-stage FILTERS OUT -- cargo mutants ...   FILTERS: comma separated test name filters; OUT: the -o directory
+#   mutants-two-stage --merge OUT                        add the first stage's results again (after a killed run)
+#
+# Stage one runs each mutant against the module's own tests only, so most are caught without the slow unrelated tests.
+# Stage two runs every mutant that was not caught (missed or timed out) against all the tests the command names, so the
+# result is what one full run would report. The survivors are named one by one and not sharded: cargo mutants --iterate
+# drops the caught mutants before it shards, so --iterate --shard would skip survivors.
+import json
+import os
+import re
+import subprocess
+import sys
+
+MARK = "first-stage"
+# options of the first stage that would widen or shift the set of mutants of the second
+DROP = ("--shard", "--sharding", "-F", "--re")
+
+
+def lines(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [x for x in f.read().splitlines() if x]
+    except FileNotFoundError:
+        return []
+
+
+def name_of(outcome):
+    s = outcome.get("scenario")
+    return s["Mutant"]["name"] if isinstance(s, dict) else s
+
+
+def merge(out):
+    new, old = os.path.join(out, "mutants.out"), os.path.join(out, "mutants.out.old")
+    # only a directory this script marked is a first stage: an older run's mutants.out.old is left alone
+    if not os.path.exists(os.path.join(old, MARK)) or not os.path.isdir(new):
+        return
+    for kind in ("caught.txt", "unviable.txt", "previously_caught.txt"):
+        both = list(dict.fromkeys(lines(os.path.join(old, kind)) + lines(os.path.join(new, kind))))
+        if both or os.path.exists(os.path.join(new, kind)):
+            with open(os.path.join(new, kind), "w", encoding="utf-8") as f:
+                f.write("".join(x + "\n" for x in both))
+    try:
+        with open(os.path.join(old, "outcomes.json"), encoding="utf-8") as f:
+            first = json.load(f)
+    except (FileNotFoundError, ValueError):
+        return
+    try:
+        with open(os.path.join(new, "outcomes.json"), encoding="utf-8") as f:
+            second = json.load(f)
+    except (FileNotFoundError, ValueError):
+        second = {"outcomes": []}
+    seen = {name_of(o) for o in second["outcomes"]}
+    second["outcomes"] += [
+        o for o in first["outcomes"] if o.get("summary") in ("CaughtMutant", "Unviable") and name_of(o) not in seen
+    ]
+    counted = [o["summary"] for o in second["outcomes"] if o.get("scenario") != "Baseline"]
+    second["total_mutants"] = len(counted)
+    for key, summary in (("caught", "CaughtMutant"), ("missed", "MissedMutant"), ("unviable", "Unviable"), ("timeout", "Timeout")):
+        second[key] = counted.count(summary)
+    with open(os.path.join(new, "outcomes.json"), "w", encoding="utf-8") as f:
+        json.dump(second, f)
+
+
+def second_stage(cmd, survivors):
+    args, rest = [], iter(cmd)
+    for a in rest:
+        if a in DROP:
+            next(rest, None)
+        elif a != "--iterate":
+            args.append(a)
+    for s in survivors:
+        args += ["-F", "^" + re.sub(r"([\\.^$*+?()\[\]{}|])", r"\\\1", s) + "$"]
+    return args
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "--merge":
+        merge(argv[1])
+        return 0
+    if len(argv) < 4 or argv[2] != "--" or not argv[0]:
+        print("usage: mutants-two-stage FILTERS OUT -- cargo mutants ... | --merge OUT", file=sys.stderr)
+        return 1
+    filters, out, cmd = argv[0].split(","), argv[1], argv[3:]
+    new = os.path.join(out, "mutants.out")
+    print("mutants: stage 1, the tests named " + " ".join(filters), flush=True)
+    # cargo test takes one name before its own "--" and any number after it
+    sep = ["--"] if "nextest" in cmd else ["--", "--"]
+    rc = subprocess.run(cmd + sep + filters).returncode
+    # 2 is missed mutants and 3 timeouts; anything else is all caught (0) or a run that did not happen
+    if rc not in (2, 3):
+        return rc
+    survivors = lines(os.path.join(new, "missed.txt")) + lines(os.path.join(new, "timeout.txt"))
+    if not survivors:
+        return rc
+    open(os.path.join(new, MARK), "w", encoding="utf-8").close()
+    print("mutants: stage 2, %d survivor(s) against every test" % len(survivors), flush=True)
+    rc = subprocess.run(second_stage(cmd, survivors)).returncode
+    merge(out)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
