@@ -41,10 +41,14 @@ on:
         description: 'A module of proto/scripts/mutants (gateway-policy, gateway-claims, store-claims, domain-security, ...); file and tests are then ignored'
         type: string
         default: ''
-      shards:
-        description: 'With module: split its mutants into this many jobs (1 to 20; about 100 mutants a job)'
+      since:
+        description: 'Only mutants of code changed since this commit (a sha or origin/BRANCH) left the branch; empty mutates everything'
         type: string
-        default: '1'
+        default: ''
+      shards:
+        description: 'With module: split its mutants into this many jobs (1 to 20)'
+        type: string
+        default: '4'
       only:
         description: 'With module: run only this shard (0 to shards - 1), e.g. to repeat one that lost its runner'
         type: string
@@ -52,7 +56,7 @@ on:
       max_parallel:
         description: 'With module: jobs of this run at one time (1 to 4), so pull request checks keep their runners'
         type: string
-        default: '2'
+        default: '4'
 
 permissions:
   contents: read
@@ -106,6 +110,9 @@ jobs:
         working-directory: proto/klatch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # the whole history only when a diff against an earlier commit is asked for
+          fetch-depth: ${{ inputs.since == '' && 1 || 0 }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -138,7 +145,9 @@ jobs:
         env:
           FILE: ${{ inputs.file }}
           MODULE: ${{ inputs.module }}
+          SINCE: ${{ inputs.since }}
         run: |
+          case "$SINCE" in -* | *[!A-Za-z0-9_./~^-]*) echo "since must be a commit or branch name, got: $SINCE" >&2; exit 2 ;; esac
           # one glob a line: the module's files, or the file input
           if [ -n "$MODULE" ]; then
             ../scripts/mutants --globs "$MODULE" > "$RUNNER_TEMP/globs.txt"
@@ -148,11 +157,21 @@ jobs:
           fi
           files=()
           while IFS= read -r g; do files+=(--file "$g"); done < "$RUNNER_TEMP/globs.txt"
-          cargo mutants --list --config .cargo/mutants.toml "${files[@]}" > "$RUNNER_TEMP/list.txt"
+          if [ -n "$SINCE" ]; then
+            ../scripts/mutants --diff "$SINCE" > "$RUNNER_TEMP/since.diff"
+            : > "$RUNNER_TEMP/list.txt"
+            if [ -s "$RUNNER_TEMP/since.diff" ]; then
+              cargo mutants --list --config .cargo/mutants.toml "${files[@]}" --in-diff "$RUNNER_TEMP/since.diff" > "$RUNNER_TEMP/list.txt"
+            fi
+          else
+            cargo mutants --list --config .cargo/mutants.toml "${files[@]}" > "$RUNNER_TEMP/list.txt"
+          fi
           n="$(wc -l < "$RUNNER_TEMP/list.txt" | tr -d ' ')"
           head -n 5 "$RUNNER_TEMP/list.txt"
           echo "listed mutants: $n"
-          if [ "$n" -eq 0 ]; then
+          if [ "$n" -eq 0 ] && [ -n "$SINCE" ]; then
+            echo "::notice::Nothing to mutate: no mutant of $FILE is in code changed since $SINCE."
+          elif [ "$n" -eq 0 ]; then
             echo "::error::No mutants were listed for file glob '$FILE'. cargo-mutants matches --file against paths relative to the workspace root (klatch/src/...), so the glob must start with **/ (for example **/src/keys/linux.rs). Failing instead of passing with nothing run." >&2
             exit 1
           fi
@@ -163,6 +182,12 @@ jobs:
           TESTS: ${{ inputs.tests }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ needs.plan.outputs.shards }}
+          SINCE: ${{ inputs.since }}
+          # each mutant rebuilds only what it changed (the toolchain and cache actions turn that off), with no debug
+          # info (#3464)
+          CARGO_INCREMENTAL: '1'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
           # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
           # refuses a long one (unix socket path limit, #778)
           KLATCH_KEY_DIR: ${{ runner.temp }}/keys
@@ -178,6 +203,10 @@ jobs:
           # a mutant can make code write without end; a file size limit (1 GiB) makes it fail instead of filling the disk
           ulimit -f 1048576
           args=(--in-place --no-shuffle --config .cargo/mutants.toml "${files[@]}" -o "$RUNNER_TEMP/out")
+          if [ -n "$SINCE" ]; then
+            [ -s "$RUNNER_TEMP/list.txt" ] || { echo "nothing to mutate"; exit 0; }
+            args+=(--in-diff "$RUNNER_TEMP/since.diff")
+          fi
           rc=0
           if [ -n "$MODULE" ]; then
             # the recipe of the macOS runs (#2293): unit tests with nextest, one slice of the module per job. A module with

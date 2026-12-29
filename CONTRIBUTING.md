@@ -391,6 +391,10 @@ A mutant can make a test allocate without end. `proto/scripts/mutants` therefore
 #3457). A `cargo mutants` run by hand, outside the script, needs the guard too:
 `CARGO_TARGET_<HOST>_RUNNER="$PWD/proto/scripts/mem-guard" cargo mutants ...` (the host triple in capitals).
 
+To mutate only what changed since a commit (#3464): `proto/scripts/mutants --since origin/main MODULE`, or on Actions
+`-f since=SHA` (or `origin/BRANCH`). It does not replace a full run: a change can leave other code less tested, and a
+change to tests alone mutates nothing. An Actions module run is split into 4 jobs at once by default.
+
 A mutation run, local or on Actions with `module`, goes in two stages (`proto/scripts/mutants-two-stage`, #3464): every
 mutant runs against the tests named after the module's files (`proto/scripts/mutants --filters MODULE`), and only the
 missed and timed out ones run again against every test the run builds. `missed.txt` and the counts are those of one full

@@ -152,7 +152,7 @@ two_run() { # plan-json: one run in an empty out directory; sets rc
   rm -rf "$tmp/two-out" && mkdir -p "$tmp/two-out"
   printf '%s' "$1" > "$tmp/plan"
   FAKE_OUT="$tmp/two-out" FAKE_PLAN="$tmp/plan" "$two" custody,identity "$tmp/two-out" -- "$tmp/fake-mutants" \
-    --in-place --shard 1/4 --sharding slice -F old -E never -o "$tmp/two-out" > "$tmp/two-log" 2>&1
+    --in-place --in-diff d.diff --shard 1/4 --sharding slice -F old -E never -o "$tmp/two-out" > "$tmp/two-log" 2>&1
   rc=$?
 }
 lines() { sort "$tmp/two-out/mutants.out/$1.txt" 2> /dev/null | tr '\n' ' '; }
@@ -164,7 +164,7 @@ if [ "$got" = '2/a t|1 /x.rs:1:2: replace f(a) -> [u8] with * /u /' ]; then
 got="$(python3 -I - "$tmp/two-out/calls" << 'EOF'
 import json, sys
 first, second = [json.loads(line) for line in open(sys.argv[1])]
-common = ["--in-place", "-E", "never"]
+common = ["--in-place", "--in-diff", "d.diff", "-E", "never"]
 ok1 = first[-4:] == ["--", "--", "custody", "identity"] and "--shard" in first
 want = {r"^x\.rs:1:2: replace f\(a\) -> \[u8\] with \*$", r"^t\|1$"}
 got = {second[i + 1] for i, a in enumerate(second) if a == "-F"}
@@ -201,6 +201,45 @@ if [ "$rc" -eq 4 ] && [ "$(lines caught)" = 'a ' ]; then
 if grep -q 'scripts/mutants-two-stage "$filters"' "$workflow" && grep -q 'scripts/mutants-two-stage --merge' "$workflow" \
   && grep -q 'proto/scripts/mutants-two-stage' "$mutants"; then
   ok "the workflow and a local run use both stages"; else bad "a run does not use the two stages"; fi
+
+# a mutant build compiles only what it changed: the toolchain and cache actions turn incremental builds off (#3464)
+run_env="$(sed -n '/- name: Run cargo-mutants/,/run: |/p' "$workflow")"
+if grep -q "CARGO_INCREMENTAL: '1'" <<< "$run_env" && grep -q "CARGO_PROFILE_DEV_DEBUG: '0'" <<< "$run_env" \
+  && grep -q "CARGO_PROFILE_TEST_DEBUG: '0'" <<< "$run_env"; then
+  ok "mutant builds are incremental and carry no debug info"; else bad "mutant builds are not tuned: $run_env"; fi
+# a module run is split by default, and leaves runners for the pull request checks
+dflt() { sed -n "/^      $1:/,/default:/s/^ *default: '\([0-9]*\)'.*/\1/p" "$workflow"; }
+if [ "$(dflt shards)" = 4 ] && [ "$(dflt max_parallel)" = 4 ]; then
+  ok "a module run defaults to four shards at once"; else bad "defaults: shards $(dflt shards) parallel $(dflt max_parallel)"; fi
+
+# changed-code mode: only the mutants of code changed since a commit (cargo mutants --in-diff)
+g="$tmp/repo" && mkdir -p "$g/proto/klatch/src" "$g/proto/scripts" "$g/docs"
+cp "$mutants" "$g/proto/scripts/mutants"
+gq() { git -C "$g" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" > /dev/null 2>&1; }
+gq init && echo 'fn a() {}' > "$g/proto/klatch/src/a.rs" && echo one > "$g/docs/d.md" && gq add . && gq commit -m one
+echo two > "$g/docs/d.md"
+out="$("$g/proto/scripts/mutants" --diff HEAD 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "--diff is empty when no source changed"; else bad "--diff with no source change: $rc $out"; fi
+out="$(TMPDIR=/tmp MUTANTS_DIR="$tmp/none" "$g/proto/scripts/mutants" --since HEAD keys 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'no source changed since HEAD' <<< "$out" && [ ! -e "$tmp/none" ]; then
+  ok "a run with nothing changed starts nothing"; else bad "--since with no change: $rc $out"; fi
+echo 'fn a() { b() }' > "$g/proto/klatch/src/a.rs"
+out="$("$g/proto/scripts/mutants" --diff HEAD 2>&1)"
+if grep -q '^+++ b/klatch/src/a.rs$' <<< "$out" && ! grep -q 'docs/' <<< "$out"; then
+  ok "--diff names sources as cargo-mutants sees them"; else bad "--diff paths: $out"; fi
+for bad_ref in no-such-ref --output=x; do
+  "$g/proto/scripts/mutants" --diff "$bad_ref" > /dev/null 2>&1
+  rc=$?
+  "$g/proto/scripts/mutants" --since "$bad_ref" keys > /dev/null 2>&1
+  rc2=$?
+  if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ]; then ok "$bad_ref is refused"; else bad "$bad_ref was not refused ($rc, $rc2)"; fi
+done
+# shellcheck disable=SC2016 # the script's and the workflow's text are matched as written
+if grep -q -- '--in-diff "$out/since.diff"' "$mutants" && grep -q 'scripts/mutants --diff "$SINCE"' "$workflow" \
+  && [ "$(grep -c -- '--in-diff "$RUNNER_TEMP/since.diff"' "$workflow")" -eq 2 ] && grep -q "fetch-depth: \${{ inputs.since == '' && 1 || 0 }}" "$workflow"; then
+  ok "a run and the Actions list and run pass the diff on"; else bad "the diff is not passed on"; fi
 
 [ "$fails" -eq 0 ] && echo "test-mutants: all passed"
 exit $((fails > 0))

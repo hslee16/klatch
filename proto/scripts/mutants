@@ -12,6 +12,8 @@
 #   proto/scripts/mutants --left-out             those left out by name, with the reason
 #   proto/scripts/mutants MODULE...              run these modules, one after the other
 #   proto/scripts/mutants --file GLOB MODULE     only the files of the module that match GLOB (for a long module)
+#   proto/scripts/mutants --since REF MODULE...  only the mutants of code changed since REF left this branch (#3464)
+#   proto/scripts/mutants --diff REF             print that diff, as cargo mutants --in-diff reads it
 #   proto/scripts/mutants --summary [MODULE...]  print the counts of the last run of each module (default: all)
 #   MUTANTS_MAX_MEM_MB=8192 proto/scripts/mutants ...  memory limit of one test process (default 4096; mem-guard)
 #   MUTANTS_DIR=/path proto/scripts/mutants ...  where the copies and the results go (default $TMPDIR/klatch-mutants)
@@ -128,7 +130,16 @@ filters_of() {
   done | awk '!seen[$0]++'
 }
 
-usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
+# the source changes since REF left this branch, with uncommitted ones (not untracked files); paths as under proto/,
+# which is how cargo mutants --in-diff names them
+diff_since() {
+  local base_commit
+  case "$1" in '' | -*) echo "mutants: not a commit: ${1:-(none)}" >&2; return 2 ;; esac
+  base_commit="$(git -C "$repo" merge-base "$1" HEAD 2> /dev/null)" || { echo "mutants: no commit in common with $1" >&2; return 2; }
+  git -C "$repo" diff --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --relative=proto/ "$base_commit" -- proto/klatch/src
+}
+
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # counts from outcomes.json of a finished run
 summary_of() {
@@ -158,6 +169,7 @@ list_modules() {
 }
 
 only=""
+since=""
 want_summary=0
 run=()
 while [ $# -gt 0 ]; do
@@ -166,6 +178,8 @@ while [ $# -gt 0 ]; do
     --list) command -v cargo-mutants > /dev/null 2>&1 || { echo "mutants: cargo-mutants is not installed (see the header)" >&2; exit 2; }; list_modules; exit 0 ;;
     --summary) want_summary=1 ;;
     --left-out) left_out; exit 0 ;;
+    --diff) diff_since "${2:-}"; exit ;;
+    --since) shift; since="${1:?--since needs a commit}" ;;
     --names) name_running; exit 0 ;;
     --unplaced) unplaced "${2:-$(cd "$(dirname "$0")/../klatch/src" && pwd)}"; exit 0 ;;
     --filters) module_files "${2:-}" > /dev/null || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
@@ -190,6 +204,11 @@ if [ "$want_summary" -eq 1 ]; then
   exit 0
 fi
 [ ${#run[@]} -gt 0 ] || { usage >&2; exit 2; }
+# asked before any check or copy: with nothing changed there is nothing to run
+if [ -n "$since" ]; then
+  changed="$(diff_since "$since")" || exit 2
+  [ -n "$changed" ] || { echo "mutants: no source changed since $since, nothing to mutate"; exit 0; }
+fi
 # The tests build paths under the temp directory (unix sockets over about 100 bytes, and golden files that name a project
 # directory), and a path that is too long fails the unmutated baseline: every mutant would then be reported as 0 (#778, #2296).
 # The runner gives each module its own $TMPDIR/klm.XXXXXX (11 more bytes), and golden_consent_hooks passes at a 58 byte
@@ -243,6 +262,10 @@ for m in "${run[@]}"; do
     globs+=(-f "$only")
   else
     for g in $(module_files "$m"); do globs+=(-f "**/$g"); done
+  fi
+  if [ -n "$since" ]; then
+    printf '%s\n' "$changed" > "$out/since.diff"
+    globs+=(--in-diff "$out/since.diff")
   fi
   echo "mutants: module $m ($(date '+%H:%M:%S')), result in $out/mutants.out"
   # MUTANTS_ITERATE=1 continues an interrupted run of the module: mutants already caught or unviable are skipped
