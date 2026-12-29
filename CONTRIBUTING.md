@@ -386,6 +386,11 @@ tests, and a deleted test can be the only thing that catches a change. Follow th
 5. After: the gate is green, and the pull request states the tests removed, the tests remaining and the wall time of the
    affected test binaries before and after.
 
+A mutant can make a test allocate without end. `proto/scripts/mutants` therefore runs every test binary under
+`proto/scripts/mem-guard`, which kills a process of its run that holds more than `MUTANTS_MAX_MEM_MB` (default 4096;
+#3457). A `cargo mutants` run by hand, outside the script, needs the guard too:
+`CARGO_TARGET_<HOST>_RUNNER="$PWD/proto/scripts/mem-guard" cargo mutants ...` (the host triple in capitals).
+
 ## CodeScene components (code health, #1441)
 
 The CodeScene Refactoring Targets tab needs architectural components before it can show local refactoring opportunities. They are defined once, in `.codescene/components.json`, an exact partition of the tracked source files (every `*.rs`, `*.py`, `*.ts`, `*.sh` and shebang script is in exactly one component; no file is in two, because CodeScene's behaviour for overlaps is not documented). `proto/scripts/codescene-components check` verifies that against `git ls-files` and runs in the local gate, so a new directory or source file must be assigned to a component in the same pull request. Nothing here calls CodeScene.

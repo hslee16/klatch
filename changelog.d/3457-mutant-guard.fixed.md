@@ -1,0 +1,1 @@
+- Local mutation runs limit memory: `proto/scripts/mutants` runs each test binary under `proto/scripts/mem-guard`, which kills a process holding more than `MUTANTS_MAX_MEM_MB` (default 4096) (#3457).
