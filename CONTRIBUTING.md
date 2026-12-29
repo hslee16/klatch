@@ -391,6 +391,11 @@ A mutant can make a test allocate without end. `proto/scripts/mutants` therefore
 #3457). A `cargo mutants` run by hand, outside the script, needs the guard too:
 `CARGO_TARGET_<HOST>_RUNNER="$PWD/proto/scripts/mem-guard" cargo mutants ...` (the host triple in capitals).
 
+A mutation run, local or on Actions with `module`, goes in two stages (`proto/scripts/mutants-two-stage`, #3464): every
+mutant runs against the tests named after the module's files (`proto/scripts/mutants --filters MODULE`), and only the
+missed and timed out ones run again against every test the run builds. `missed.txt` and the counts are those of one full
+run; `log/` holds the second stage only.
+
 ## CodeScene components (code health, #1441)
 
 The CodeScene Refactoring Targets tab needs architectural components before it can show local refactoring opportunities. They are defined once, in `.codescene/components.json`, an exact partition of the tracked source files (every `*.rs`, `*.py`, `*.ts`, `*.sh` and shebang script is in exactly one component; no file is in two, because CodeScene's behaviour for overlaps is not documented). `proto/scripts/codescene-components check` verifies that against `git ls-files` and runs in the local gate, so a new directory or source file must be assigned to a component in the same pull request. Nothing here calls CodeScene.

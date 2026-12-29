@@ -121,5 +121,86 @@ if [ $? -eq 2 ]; then ok "mem-guard refuses a limit that is not a number"; else 
 if grep -qF '"CARGO_TARGET_${host}_RUNNER=$tree/proto/scripts/mem-guard"' "$mutants"; then
   ok "a local run puts its test binaries under mem-guard"; else bad "a local run has no memory limit"; fi
 
+# two stages (#3464): the module's own tests first, then only the survivors against every test
+got="$("$mutants" --filters custody 2>&1 | tr '\n' ' ') / $("$mutants" --filters keys 2>&1 | tr '\n' ' ')"
+if [ "$got" = 'custody identity label_recovery label_rotation  / keys ' ]; then ok "--filters names the module's tests"; else bad "--filters: $got"; fi
+two="$here/mutants-two-stage"
+# stands in for cargo mutants: it rotates mutants.out as cargo mutants does and records its arguments
+cat > "$tmp/fake-mutants" << 'EOF'
+#!/usr/bin/env python3
+import json, os, sys
+out = os.environ["FAKE_OUT"]
+with open(os.path.join(out, "calls"), "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+stage = sum(1 for _ in open(os.path.join(out, "calls")))
+d = os.path.join(out, "mutants.out")
+if os.path.isdir(d):
+    os.rename(d, d + ".old")
+os.makedirs(d)
+plan = json.load(open(os.environ["FAKE_PLAN"]))[stage - 1]
+kinds = {"caught": "CaughtMutant", "missed": "MissedMutant", "unviable": "Unviable", "timeout": "Timeout"}
+outcomes = [{"scenario": "Baseline", "summary": "Success"}]
+for kind, summary in kinds.items():
+    names = plan.get(kind, [])
+    open(os.path.join(d, kind + ".txt"), "w").write("".join(n + "\n" for n in names))
+    outcomes += [{"scenario": {"Mutant": {"name": n}}, "summary": summary} for n in names]
+json.dump({"outcomes": outcomes}, open(os.path.join(d, "outcomes.json"), "w"))
+sys.exit(plan["rc"])
+EOF
+chmod +x "$tmp/fake-mutants"
+two_run() { # plan-json: one run in an empty out directory; sets rc
+  rm -rf "$tmp/two-out" && mkdir -p "$tmp/two-out"
+  printf '%s' "$1" > "$tmp/plan"
+  FAKE_OUT="$tmp/two-out" FAKE_PLAN="$tmp/plan" "$two" custody,identity "$tmp/two-out" -- "$tmp/fake-mutants" \
+    --in-place --shard 1/4 --sharding slice -F old -E never -o "$tmp/two-out" > "$tmp/two-log" 2>&1
+  rc=$?
+}
+lines() { sort "$tmp/two-out/mutants.out/$1.txt" 2> /dev/null | tr '\n' ' '; }
+two_run '[{"rc":3,"caught":["a"],"unviable":["u"],"missed":["x.rs:1:2: replace f(a) -> [u8] with *"],"timeout":["t|1"]},
+  {"rc":2,"caught":["t|1"],"missed":["x.rs:1:2: replace f(a) -> [u8] with *"]}]'
+got="$rc/$(lines caught)/$(lines missed)/$(lines unviable)/$(lines timeout)"
+if [ "$got" = '2/a t|1 /x.rs:1:2: replace f(a) -> [u8] with * /u /' ]; then
+  ok "the two stages add up to one result"; else bad "merged result: $got $(cat "$tmp/two-log")"; fi
+got="$(python3 -I - "$tmp/two-out/calls" << 'EOF'
+import json, sys
+first, second = [json.loads(line) for line in open(sys.argv[1])]
+common = ["--in-place", "-E", "never"]
+ok1 = first[-4:] == ["--", "--", "custody", "identity"] and "--shard" in first
+want = {r"^x\.rs:1:2: replace f\(a\) -> \[u8\] with \*$", r"^t\|1$"}
+got = {second[i + 1] for i, a in enumerate(second) if a == "-F"}
+ok2 = got == want and not {"--shard", "--sharding", "slice", "--", "custody", "old"} & set(second) and set(common) <= set(second)
+print(ok1, ok2)
+EOF
+)"
+if [ "$got" = 'True True' ]; then
+  ok "stage two names every survivor exactly, unsharded, with every test"; else bad "stage arguments: $got $(cat "$tmp/two-out/calls")"; fi
+"$two" --merge "$tmp/two-out" && got="$(lines caught)/$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["outcomes"]))' "$tmp/two-out/mutants.out/outcomes.json")"
+if [ "$got" = 'a t|1 /5' ]; then ok "merging again changes nothing"; else bad "second merge: $got"; fi
+# cargo test (a local run) takes several names only after its own "--"; nextest takes them as they are
+for tool in cargo nextest; do
+  rm -rf "$tmp/two-out" && mkdir -p "$tmp/two-out"
+  printf '%s' '[{"rc":0,"caught":["a"]}]' > "$tmp/plan"
+  extra=()
+  [ "$tool" = nextest ] && extra=(--test-tool nextest)
+  FAKE_OUT="$tmp/two-out" FAKE_PLAN="$tmp/plan" "$two" custody,identity "$tmp/two-out" -- "$tmp/fake-mutants" ${extra[@]+"${extra[@]}"} > /dev/null 2>&1
+  got="$(tr -d '"[] ' < "$tmp/two-out/calls")"
+  want='--,--,custody,identity'
+  [ "$tool" = nextest ] && want='--test-tool,nextest,--,custody,identity'
+  if [ "$got" = "$want" ]; then ok "filters reach $tool"; else bad "filters for $tool: $got"; fi
+done
+two_run '[{"rc":0,"caught":["a"]}]'
+if [ "$rc" -eq 0 ] && [ "$(wc -l < "$tmp/two-out/calls")" -eq 1 ] && [ "$(lines caught)" = 'a ' ]; then
+  ok "no survivor, no second stage"; else bad "all caught: rc $rc"; fi
+two_run '[{"rc":4,"missed":["x"]}]'
+if [ "$rc" -eq 4 ] && [ "$(wc -l < "$tmp/two-out/calls")" -eq 1 ]; then
+  ok "a failed first stage is the run's status"; else bad "failed first stage: rc $rc"; fi
+two_run '[{"rc":2,"caught":["a"],"missed":["x"]},{"rc":4}]'
+if [ "$rc" -eq 4 ] && [ "$(lines caught)" = 'a ' ]; then
+  ok "a failed second stage fails the run and keeps what was caught"; else bad "failed second stage: rc $rc $(lines caught)"; fi
+# shellcheck disable=SC2016 # the workflow's text is matched as written
+if grep -q 'scripts/mutants-two-stage "$filters"' "$workflow" && grep -q 'scripts/mutants-two-stage --merge' "$workflow" \
+  && grep -q 'proto/scripts/mutants-two-stage' "$mutants"; then
+  ok "the workflow and a local run use both stages"; else bad "a run does not use the two stages"; fi
+
 [ "$fails" -eq 0 ] && echo "test-mutants: all passed"
 exit $((fails > 0))

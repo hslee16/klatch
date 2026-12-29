@@ -118,6 +118,16 @@ unplaced() {
     | comm -23 - <({ printf '%s\n' "$listed"; left_out | cut -d' ' -f1; } | sort -u)
 }
 
+# the test name filters of a module's own tests, one a line (#3464): each file's name, or its directory's for a glob
+filters_of() {
+  local f n
+  for f in $(set -f; module_files "$1"); do
+    n="${f##*/}"
+    case "$n" in '*.rs') n="${f%/*}"; n="${n##*/}" ;; esac
+    echo "${n%.rs}"
+  done | awk '!seen[$0]++'
+}
+
 usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # counts from outcomes.json of a finished run
@@ -158,6 +168,8 @@ while [ $# -gt 0 ]; do
     --left-out) left_out; exit 0 ;;
     --names) name_running; exit 0 ;;
     --unplaced) unplaced "${2:-$(cd "$(dirname "$0")/../klatch/src" && pwd)}"; exit 0 ;;
+    --filters) module_files "${2:-}" > /dev/null || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
+      filters_of "$2"; exit 0 ;;
     --targets) module_files "${2:-}" > /dev/null || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
       targets_of "$2"; exit 0 ;;
     --globs) files="$(module_files "${2:-}")" || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
@@ -243,7 +255,7 @@ for m in "${run[@]}"; do
   # a private short temp directory per module (#683): the tests' scratch directories and sockets land here, and it is removed
   # when the module ends, so nothing a killed or mutated test left behind outlives the module
   mtmp="$(mktemp -d "$tmp_root/klm.XXXXXX")" || exit 2
-  (cd "$tree/proto/klatch" && export "CARGO_TARGET_${host}_RUNNER=$tree/proto/scripts/mem-guard" && TMPDIR="$mtmp" cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml ${iter[@]+"${iter[@]}"} ${extra[@]+"${extra[@]}"} "${globs[@]}" -o "$out" > "$out/run.log" 2>&1)
+  (cd "$tree/proto/klatch" && export "CARGO_TARGET_${host}_RUNNER=$tree/proto/scripts/mem-guard" && TMPDIR="$mtmp" "$tree/proto/scripts/mutants-two-stage" "$(filters_of "$m" | paste -sd, -)" "$out" -- cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml ${iter[@]+"${iter[@]}"} ${extra[@]+"${extra[@]}"} "${globs[@]}" -o "$out" > "$out/run.log" 2>&1)
   rc=$?
   rm -rf "$mtmp"
   # exit 0 all caught, 2 some missed, 3 some timed out; anything else is a run that did not happen
