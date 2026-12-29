@@ -1,0 +1,1 @@
+- Library tests for the archive store behaviour the first Linux mutation run of the archive module found none for: the rooms that have messages, which files the integrity check opens, and the count a reseal reports after each file (#2293).
