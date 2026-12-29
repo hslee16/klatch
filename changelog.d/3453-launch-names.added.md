@@ -1,0 +1,2 @@
+- Interactive Claude Code sessions take the name you give them with `claude --name` (when it is a valid member name), over a `KLATCH_NAME` in settings (#3453).
+- With no typed name, a new interactive Claude Code session is now named for its repository directory (`shop`, then `shop-2`) instead of the harness's generated name, and keeps that seat across restarts. Sessions that already have a name keep it; `KLATCH_SEAT=ephemeral` turns this off.
