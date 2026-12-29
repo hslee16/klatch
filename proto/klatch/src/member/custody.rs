@@ -776,6 +776,8 @@ mod adoption_tests;
 #[cfg(test)]
 mod generation_tests;
 #[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
 mod install_backup_tests;
 #[cfg(test)]
 mod label_recovery_tests;

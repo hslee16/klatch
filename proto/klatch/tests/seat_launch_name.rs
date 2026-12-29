@@ -156,3 +156,40 @@ fn a_repository_name_another_session_already_uses_is_left_to_it() {
     let got = members(&h);
     assert!(got.contains(&"shop-2".into()), "{got:?}");
 }
+
+/// A session start of `sid` run as a hook with `args` before it and `seat` as `KLATCH_SEAT`.
+fn start(h: &Home, args: &[&str], seat: Option<&str>) {
+    let input = r#"{"session_id":"sess-a","hook_event_name":"SessionStart","source":"startup"}"#;
+    let args = [args, &["hook", "--event", "SessionStart"][..]].concat();
+    let mut c = h.command_at("unused", &args, &h.0, &h.0);
+    named(&mut c, Some("front"));
+    c.env_remove("KLATCH_DISCOVER");
+    if let Some(seat) = seat {
+        c.env("KLATCH_SEAT", seat);
+    }
+    let mut child = c
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    assert!(child.wait_with_output().unwrap().status.success());
+}
+
+#[test]
+fn an_opted_out_session_keeps_the_typed_name_of_its_settings() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "cli", "review", "user");
+    start(&h, &["--discover"], Some("ephemeral"));
+    assert_eq!(members(&h), ["front"]);
+}
+
+#[test]
+fn without_discovery_the_launch_name_is_not_read() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "cli", "review", "user");
+    start(&h, &[], None);
+    assert_eq!(members(&h), ["front"]);
+}

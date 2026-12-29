@@ -714,6 +714,8 @@ fn settle_name(evidence: PeerEvidence, store: &SqliteStore) -> Result<PeerEviden
 }
 
 #[cfg(test)]
+mod helper_tests;
+#[cfg(test)]
 mod race_tests;
 #[cfg(test)]
 mod survivor_tests;
