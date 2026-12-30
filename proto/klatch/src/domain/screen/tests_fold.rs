@@ -6,6 +6,8 @@ use super::folding::fold_lower;
 use super::tests_fold_data::{NFKC_MULTI, NFKC_RUNS};
 use super::*;
 
+mod separators;
+
 /// Every Unicode category Cf character plus the Default_Ignorable_Code_Point ranges, as inclusive ranges, generated with
 /// python unicodedata (Unicode 17.0.0). This is a second copy on purpose: the table in `domain/invisible.rs` is checked
 /// against it, first and last of every range and the characters just outside.
@@ -45,19 +47,28 @@ fn listed(cp: u32) -> bool {
     INVISIBLE.iter().any(|&(a, b)| (a..=b).contains(&cp))
 }
 
+fn range_is_dropped(a: u32, b: u32) {
+    for cp in [a, b, a + (b - a) / 2] {
+        let s = format!("x{}y", ch(cp));
+        assert_eq!(strip_invisible(&s), "xy", "{cp:x}");
+    }
+}
+
+fn edges_survive(a: u32, b: u32) {
+    let outside = [a - 1, b + 1]
+        .into_iter()
+        .filter(|&cp| !listed(cp) && char::from_u32(cp).is_some());
+    for cp in outside {
+        let s = ch(cp);
+        assert_eq!(strip_invisible(&s), s, "{cp:x} just outside a range");
+    }
+}
+
 #[test]
 fn every_invisible_character_is_dropped_and_the_edges_are_not() {
     for &(a, b) in INVISIBLE {
-        for cp in [a, b, a + (b - a) / 2] {
-            let s = format!("x{}y", ch(cp));
-            assert_eq!(strip_invisible(&s), "xy", "{cp:x}");
-        }
-        for cp in [a - 1, b + 1] {
-            if !listed(cp) && char::from_u32(cp).is_some() {
-                let s = ch(cp);
-                assert_eq!(strip_invisible(&s), s, "{cp:x} just outside a range");
-            }
-        }
+        range_is_dropped(a, b);
+        edges_survive(a, b);
     }
     // the exact list the ticket and the review name
     for cp in [
@@ -200,20 +211,18 @@ fn each_block_of_letter_forms_is_folded_first_and_last() {
     );
 }
 
-#[test]
-fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_folded() {
-    // #1829: forms NFKC does not map
-    for (first, last) in [(0x1F150, 0x1F169), (0x1F170, 0x1F189), (0x1F1E6, 0x1F1FF)] {
-        assert_eq!(fold(&ch(first)), "A", "{first:x}");
-        assert_eq!(fold(&ch(last)), "Z", "{last:x}");
-        assert_eq!(fold(&ch(first + 16)), "Q", "{first:x} q");
-        for cp in [first - 1, last + 1] {
-            assert_ne!(fold(&ch(cp)).chars().count(), 0, "{cp:x}");
-            assert_ne!(fold(&ch(cp)), "A", "{cp:x} just outside");
-        }
+/// The letters A to Z of one enclosed alphabet from `first` to `last`, and the characters just outside it.
+fn enclosed_run_folds(first: u32, last: u32) {
+    assert_eq!(fold(&ch(first)), "A", "{first:x}");
+    assert_eq!(fold(&ch(last)), "Z", "{last:x}");
+    assert_eq!(fold(&ch(first + 16)), "Q", "{first:x} q");
+    for cp in [first - 1, last + 1] {
+        assert_ne!(fold(&ch(cp)).chars().count(), 0, "{cp:x}");
+        assert_ne!(fold(&ch(cp)), "A", "{cp:x} just outside");
     }
-    let lisu = "\u{a4ee}\u{a4d0}\u{a4da}\u{a4d3}\u{a4f0}\u{a4f2}\u{a4d6}\u{a4d7}\u{a4e2}\u{a4e3}\u{a4f3}\u{a4f4}\u{a4eb}\u{a4ec}\u{a4ea}";
-    assert_eq!(fold(lisu).to_lowercase(), "abcdelgksrouxyw");
+}
+
+fn every_lisu_letter_folds_or_stays() {
     // every Lisu letter confusables.txt (18.0.0) maps to one ASCII letter, and no other Lisu letter changes
     let mapped = [
         (0xA4D0, "B"),
@@ -249,16 +258,29 @@ fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_fol
             None => assert_eq!(fold(&ch(cp)), ch(cp), "{cp:x} stays"),
         }
     }
+}
+
+#[test]
+fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_folded() {
+    // #1829: forms NFKC does not map
+    for (first, last) in [(0x1F150, 0x1F169), (0x1F170, 0x1F189), (0x1F1E6, 0x1F1FF)] {
+        enclosed_run_folds(first, last);
+    }
+    let lisu = "\u{a4ee}\u{a4d0}\u{a4da}\u{a4d3}\u{a4f0}\u{a4f2}\u{a4d6}\u{a4d7}\u{a4e2}\u{a4e3}\u{a4f3}\u{a4f4}\u{a4eb}\u{a4ec}\u{a4ea}";
+    assert_eq!(fold(lisu).to_lowercase(), "abcdelgksrouxyw");
+    every_lisu_letter_folds_or_stays();
     // a term spelled in these forms is found, in a flag run, with no space between
-    assert!(hits(
-        "\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}",
-        "quokka"
-    ));
-    assert!(hits(
-        "\u{1f160}\u{1f1fa}\u{1f17e}\u{1f17a}\u{1f17a}\u{1f150} x",
-        "quokka"
-    ));
-    assert!(hits("\u{a4d1}\u{a4f3}\u{a4d1}", "pop"));
+    each_hits(&[
+        (
+            "\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}",
+            "quokka",
+        ),
+        (
+            "\u{1f160}\u{1f1fa}\u{1f17e}\u{1f17a}\u{1f17a}\u{1f150} x",
+            "quokka",
+        ),
+        ("\u{a4d1}\u{a4f3}\u{a4d1}", "pop"),
+    ]);
 }
 
 #[test]
@@ -270,11 +292,13 @@ fn small_capitals_and_latin_lookalikes_are_folded() {
 
 #[test]
 fn more_lookalikes_inside_a_latin_word_are_folded() {
-    assert_eq!(fold("p\u{585}p"), "pop"); // Armenian oh
-    assert_eq!(fold("\u{51b}uokka"), "quokka"); // Cyrillic qa
-    assert_eq!(fold("\u{51d}in"), "win"); // Cyrillic we
-    // a word with no Latin letter is left alone (conservative, #1822)
-    assert_eq!(fold("\u{585}\u{585}"), "\u{585}\u{585}");
+    each_folds(&[
+        ("p\u{585}p", "pop"),       // Armenian oh
+        ("\u{51b}uokka", "quokka"), // Cyrillic qa
+        ("\u{51d}in", "win"),       // Cyrillic we
+        // a word with no Latin letter is left alone (conservative, #1822)
+        ("\u{585}\u{585}", "\u{585}\u{585}"),
+    ]);
 }
 
 #[test]
@@ -299,14 +323,44 @@ fn hits(text: &str, term: &str) -> bool {
     FloorText::new(text).contains(term)
 }
 
+/// Every (text, term) pair is found by the floor.
+fn each_hits(pairs: &[(&str, &str)]) {
+    for (text, term) in pairs {
+        assert!(hits(text, term), "{text:?} {term:?}");
+    }
+}
+
+/// No (text, term) pair is found by the floor.
+fn none_hits(pairs: &[(&str, &str)]) {
+    for (text, term) in pairs {
+        assert!(!hits(text, term), "{text:?} {term:?} is found");
+    }
+}
+
+/// Every (text, term) pair is denied by the judge.
+fn each_denied(pairs: &[(&str, &str)]) {
+    for (text, term) in pairs {
+        assert!(denied(text, term), "{text:?} {term:?}");
+    }
+}
+
+/// Every input folds to the text beside it.
+fn each_folds(pairs: &[(&str, &str)]) {
+    for (input, folded) in pairs {
+        assert_eq!(fold(input), *folded, "{input:?}");
+    }
+}
+
 #[test]
 fn the_floor_lowercases_with_unicode_rules_on_text_and_term() {
-    assert!(hits("CAFÉ", "café"));
-    assert!(hits("CA\u{200b}FÉ", "Café"));
-    assert!(hits("caf\u{e9}", "CAFÉ"));
-    // Turkish capital I with dot lowercases to i and a combining dot, which is dropped
-    assert!(hits("qu\u{130}kka", "quikka"));
-    assert!(hits("quikka", "QU\u{130}KKA"));
+    each_hits(&[
+        ("CAFÉ", "café"),
+        ("CA\u{200b}FÉ", "Café"),
+        ("caf\u{e9}", "CAFÉ"),
+        // Turkish capital I with dot lowercases to i and a combining dot, which is dropped
+        ("qu\u{130}kka", "quikka"),
+        ("quikka", "QU\u{130}KKA"),
+    ]);
 }
 
 #[test]
@@ -318,10 +372,12 @@ fn the_plain_test_still_finds_a_term_the_fold_would_change() {
 
 #[test]
 fn the_floor_matches_a_term_through_combining_marks_and_math_letters() {
-    assert!(hits("quo\u{301}kka", "quokka"));
-    assert!(hits("\u{1d42a}uokka", "quokka"));
-    assert!(hits("q\u{24e4}okka", "quokka"));
-    assert!(!hits("quokk", "quokka"));
+    each_hits(&[
+        ("quo\u{301}kka", "quokka"),
+        ("\u{1d42a}uokka", "quokka"),
+        ("q\u{24e4}okka", "quokka"),
+    ]);
+    none_hits(&[("quokk", "quokka")]);
 }
 
 #[test]
@@ -367,138 +423,33 @@ fn a_word_of_only_combining_marks_between_two_words_leaves_one_space() {
 fn a_non_latin_term_is_found_through_latin_lookalikes() {
     // privet: Cyrillic p-r-i-v-e-t with the Cyrillic er and ie swapped for Latin p and e
     let term = "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}";
-    assert!(hits("x \u{43f}p\u{438}\u{432}e\u{442} y", term));
-    assert!(hits(term, term));
-    assert!(!hits("privet", term));
-    assert!(!hits("\u{43f}\u{440}\u{438}", term));
+    each_hits(&[("x \u{43f}p\u{438}\u{432}e\u{442} y", term), (term, term)]);
     // a Cyrillic term is not matched by the Latin text its lookalikes spell
-    assert!(!hits("kot", "\u{43a}\u{43e}\u{442}"));
+    none_hits(&[
+        ("privet", term),
+        ("\u{43f}\u{440}\u{438}", term),
+        ("kot", "\u{43a}\u{43e}\u{442}"),
+    ]);
 }
 
 #[test]
 fn a_whole_word_of_only_lookalikes_is_the_term_in_full_and_nothing_less() {
     // #1822: Cyrillic er, o, er is `pop`; the fold leaves the word alone, the floor still reads it as the term
     assert_eq!(fold("\u{440}\u{43e}\u{440}"), "\u{440}\u{43e}\u{440}");
-    assert!(hits("\u{440}\u{43e}\u{440}", "pop"));
-    assert!(hits("a \u{420}\u{41e}\u{420}, b", "pop"));
-    assert!(hits("\u{3c1}\u{3bf}\u{3c1}", "pop")); // Greek rho, omicron, rho
-    assert!(hits(
-        "\u{43a}\u{43e}\u{442}\u{430} \u{43a}\u{43e}\u{442}",
-        "kot"
-    ));
+    each_hits(&[
+        ("\u{440}\u{43e}\u{440}", "pop"),
+        ("a \u{420}\u{41e}\u{420}, b", "pop"),
+        ("\u{3c1}\u{3bf}\u{3c1}", "pop"), // Greek rho, omicron, rho
+        ("\u{43a}\u{43e}\u{442}\u{430} \u{43a}\u{43e}\u{442}", "kot"),
+    ]);
     // a longer word, a prefix or a suffix that is not a word break, other letters
-    assert!(!hits("\u{440}\u{43e}\u{440}\u{430}", "pop"));
-    assert!(!hits("\u{43f}\u{440}\u{43e}\u{440}", "pop"));
-    assert!(!hits("\u{440}\u{43e}\u{43b}", "pop"));
-    // a multi-word term needs each word in full
-    assert!(!hits(
-        "\u{43a}\u{43e}\u{442} \u{43e}\u{43d}\u{430}",
-        "kot ona"
-    ));
-}
-
-#[test]
-fn a_blank_rendering_separator_between_words_reads_as_a_space() {
-    for cp in [0x3164, 0xFFA0, 0x2800, 0x115F, 0x1160] {
-        let c = ch(cp);
-        assert!(
-            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9} Noir"),
-            "{cp:x}"
-        );
-        assert!(
-            hits(&format!("caf\u{e9}{c}{c} {c}NOIR"), "Caf\u{e9} Noir"),
-            "{cp:x} runs"
-        );
-        // inside a word it is still dropped, so a one-word term is found
-        assert!(
-            hits(&format!("qu{c}okka"), "quokka"),
-            "{cp:x} inside a word"
-        );
-        // and a different second word is not a match
-        assert!(
-            !hits(&format!("Caf\u{e9}{c}Bar"), "Caf\u{e9} Noir"),
-            "{cp:x}"
-        );
-    }
-    // joiners and other invisible characters still join, not separate (#1830 reads only separators as a space)
-    for cp in [0x200C, 0x200D, 0x2060, 0xFEFF, 0xAD, 0x34F, 0x200E] {
-        let c = ch(cp);
-        assert!(
-            !hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9} Noir"),
-            "{cp:x}"
-        );
-        assert!(
-            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9}Noir"),
-            "{cp:x}"
-        );
-    }
-}
-
-#[test]
-fn a_zero_width_separator_between_words_reads_as_a_space_and_still_joins() {
-    for cp in [0x200B, 0x2063, 0x180E] {
-        let c = ch(cp);
-        // as a space: the multi-word term is found
-        assert!(
-            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9} Noir"),
-            "{cp:x}"
-        );
-        assert!(
-            hits(&format!("CAF\u{c9}{c}{c} {c}NOIR"), "Caf\u{e9} Noir"),
-            "{cp:x} runs"
-        );
-        // dropped: the joined term is still found, and a one-word term split inside the word
-        assert!(
-            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9}Noir"),
-            "{cp:x} joined"
-        );
-        assert!(
-            hits(&format!("qu{c}okka"), "quokka"),
-            "{cp:x} inside a word"
-        );
-        // a different second word is not a match
-        assert!(
-            !hits(&format!("Caf\u{e9}{c}Bar"), "Caf\u{e9} Noir"),
-            "{cp:x}"
-        );
-    }
-    assert!(denied("Caf\u{e9}\u{200b}Noir", "Caf\u{e9} Noir"));
-}
-
-#[test]
-fn a_term_of_only_blank_characters_matches_nothing_and_a_spaced_term_is_folded() {
-    assert!(!hits("a\u{3164}b c", "\u{2800}"));
-    assert!(!hits("ab", "\u{3164}"));
-    assert!(hits("Caf\u{e9}\u{3164}Noir", "CAF\u{c9}   noir"));
-}
-
-/// Every character the floor reads as a word separator (`invisible::is_blank`), by code point.
-const SEPARATORS: [u32; 13] = [
-    0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x200B, 0x2063, 0x180E, 0x17B4, 0x17B5, 0x2061, 0x2062,
-    0x2064,
-];
-
-#[test]
-fn a_listed_term_with_a_blank_separator_matches_plain_spaced_text_and_the_other_way_round() {
-    for cp in SEPARATORS {
-        let c = ch(cp);
-        let term = format!("cafe{c}noir");
-        assert!(hits("see cafe noir here", &term), "{cp:x} plain spaced");
-        assert!(hits("see CAFE   Noir here", &term), "{cp:x} case, runs");
-        assert!(hits("cafe\nnoir", &term), "{cp:x} line break");
-        assert!(hits(&format!("cafe{c}noir"), &term), "{cp:x} same blank");
-        assert!(hits("cafe\u{3164}noir", &term), "{cp:x} another blank");
-        assert!(hits("cafenoir", &term), "{cp:x} joined");
-        assert!(
-            hits("cafe noir", &format!("cafe{c}{c} {c}noir")),
-            "{cp:x} runs in the term"
-        );
-        // a different second word is still not a match
-        assert!(!hits("cafe bar noir", &term), "{cp:x} other words");
-        assert!(!hits("cafe", &term), "{cp:x} one word");
-        // the floor and the judge agree
-        assert!(denied("see cafe noir here", &term), "{cp:x} judge");
-    }
+    none_hits(&[
+        ("\u{440}\u{43e}\u{440}\u{430}", "pop"),
+        ("\u{43f}\u{440}\u{43e}\u{440}", "pop"),
+        ("\u{440}\u{43e}\u{43b}", "pop"),
+        // a multi-word term needs each word in full
+        ("\u{43a}\u{43e}\u{442} \u{43e}\u{43d}\u{430}", "kot ona"),
+    ]);
 }
 
 fn judged(text: &str, term: &str, to: &str) -> Option<Screened> {
@@ -513,18 +464,17 @@ fn denied(text: &str, term: &str) -> bool {
 #[test]
 fn the_judge_denies_what_the_floor_matches_and_no_less() {
     // Unicode case, a filler read as a space, a non-Latin term through Latin lookalikes, a term found only as written
-    assert!(denied("see CAF\u{c9} NOIR here", "Caf\u{e9} Noir"));
-    assert!(denied("Caf\u{e9}\u{3164}Noir", "Caf\u{e9} Noir"));
-    assert!(denied(
-        "x \u{43f}p\u{438}\u{432}e\u{442} y",
-        "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}"
-    ));
-    assert!(denied("x\u{440}\u{43e}\u{440}", "\u{440}\u{43e}\u{440}"));
-    // what the judge matched before still matches
-    assert!(denied(
-        "quill\u{200b}feather\nLOGISTICS",
-        "Quillfeather Logistics"
-    ));
+    each_denied(&[
+        ("see CAF\u{c9} NOIR here", "Caf\u{e9} Noir"),
+        ("Caf\u{e9}\u{3164}Noir", "Caf\u{e9} Noir"),
+        (
+            "x \u{43f}p\u{438}\u{432}e\u{442} y",
+            "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}",
+        ),
+        ("x\u{440}\u{43e}\u{440}", "\u{440}\u{43e}\u{440}"),
+        // what the judge matched before still matches
+        ("quill\u{200b}feather\nLOGISTICS", "Quillfeather Logistics"),
+    ]);
     // and it stays a floor on the label: the same text toward a private room is not denied, a miss is not denied
     assert_eq!(judged("CAF\u{c9} NOIR", "Caf\u{e9} Noir", "private"), None);
     assert_eq!(judged("caf\u{e9} bar", "Caf\u{e9} Noir", "public"), None);
@@ -560,10 +510,12 @@ fn reversal_needs_six_characters_and_reads_the_term_folded() {
 /// #2625: a ligature, roman numeral or trade mark sign no longer hides letters of a private term.
 #[test]
 fn a_compatibility_letter_form_cannot_hide_a_private_term() {
-    assert!(hits("say con\u{FB01}dential now", "confidential"));
-    assert!(hits("say confidential now", "con\u{FB01}dential"));
-    assert!(hits("say acme\u{2122} now", "acmetm"));
-    assert!(!hits("say con\u{FB01}x now", "confidential"));
+    each_hits(&[
+        ("say con\u{FB01}dential now", "confidential"),
+        ("say confidential now", "con\u{FB01}dential"),
+        ("say acme\u{2122} now", "acmetm"),
+    ]);
+    none_hits(&[("say con\u{FB01}x now", "confidential")]);
 }
 
 /// #2604: a private term written with a precomposed accented letter was bypassed by typing the accent as a separate
@@ -591,8 +543,12 @@ fn a_precomposed_term_and_a_decomposed_text_match_both_ways() {
 #[test]
 fn the_floor_copies_decompose_but_the_screen_fold_does_not() {
     assert_eq!(fold("caf\u{e9}"), "caf\u{e9}");
-    assert_eq!(fold_lower("CAF\u{c9}"), "cafe");
-    assert_eq!(fold_lower("\u{249c}b"), "ab");
-    assert_eq!(fold_lower("\u{438}\u{306}"), "\u{438}");
-    assert_eq!(fold_lower("\u{439}"), "\u{438}");
+    for (text, lowered) in [
+        ("CAF\u{c9}", "cafe"),
+        ("\u{249c}b", "ab"),
+        ("\u{438}\u{306}", "\u{438}"),
+        ("\u{439}", "\u{438}"),
+    ] {
+        assert_eq!(fold_lower(text), lowered, "{text:?}");
+    }
 }

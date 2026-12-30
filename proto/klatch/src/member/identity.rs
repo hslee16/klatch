@@ -1,6 +1,8 @@
 //! Who is calling: the evidence the process has about its caller (a typed name, or the coding-agent session found
 //! above it), the stable member name each session keeps, and the principal the gateway acts for.
 
+mod settle;
+
 use super::hook_input::{HookInput, Unreadable, stdin_input};
 use super::{Call, Who, now};
 use crate::domain::Principal;
@@ -221,7 +223,8 @@ fn session_dir_of(session: Option<&Found>, codex: Option<&CodexSession>) -> Opti
 /// The Codex session behind this call when `--codex` was given and no name was typed; a typed name always wins.
 fn codex_for(who: &Who, named: bool, is_hook: bool, input: &HookInput) -> Option<CodexSession> {
     // an unreadable input that names no session is not filled in from the inherited thread id either (#2384)
-    if named || !who.codex || nameless(input) {
+    let not_codex = named || !who.codex;
+    if not_codex || nameless(input) {
         return None;
     }
     // a command in a subagent thread has its own thread id and the session id the hooks receive (#2745). A hook
@@ -422,6 +425,37 @@ fn names_itself(who: &Who) -> bool {
     who.as_member.is_some() || who.discover || who.codex
 }
 
+/// A subagent that did not name itself is not guessed to be its parent (#503). The walk ran only when no name, key
+/// bundle or Codex thread said who is calling, and a hook is the session's own plumbing, never refused.
+fn refuse_unnamed_child(is_hook: bool, session: Option<&Found>) -> Result<()> {
+    if let (false, Some(s)) = (is_hook, session)
+        && let Some(child) = discover_child(s)
+    {
+        return Err(refuse_child(s, child));
+    }
+    Ok(())
+}
+
+/// Whether a name from how the session was launched may be used: for discovered sessions only, never a spawned or
+/// opted-out one (#3453).
+fn may_take_launch_name(discover: bool, codex: bool) -> bool {
+    let not_discovered = !discover || codex;
+    !not_discovered && !super::seat::asked_dynamic() && !super::seat::opted_out()
+}
+
+fn say(notice: Option<impl std::fmt::Display>) {
+    if let Some(n) = notice {
+        eprintln!("klatch: {n}");
+    }
+}
+
+/// A parent that ends releases the dynamic seats it left unreleased (#2771); the end of a session never fails.
+fn release_at_end(call: Call, store: &SqliteStore, principal: &Principal) {
+    if call.session_end {
+        let _ = store.release_children_of(&principal.member, now());
+    }
+}
+
 /// Who is calling: the typed name if there is one, else the coding-agent session found above this process, kept to
 /// one stable member name. `None` for a SessionEnd hook that cannot tell which session it ends: that does nothing,
 /// quietly, because it must never fail a session's exit and never act as anyone else.
@@ -452,68 +486,20 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     // What the walk up the process tree found, once: it gives the identity and, for a coding session, its directory.
     let found = walk_wanted(&declared, discover, &codex, nameless(&input)).then(discover_session);
     let session = found.as_ref().and_then(|r| r.as_ref().ok()).cloned();
-    // A subagent that did not name itself is not guessed to be its parent (#503). The walk ran only when no name, key
-    // bundle or Codex thread said who is calling, and a hook is the session's own plumbing, never refused.
-    if let (false, Some(s)) = (is_hook, session.as_ref())
-        && let Some(child) = discover_child(s)
-    {
-        return Err(refuse_child(s, child));
-    }
+    refuse_unnamed_child(is_hook, session.as_ref())?;
     let session_dir = session_dir_of(session.as_ref(), codex.as_ref());
     let codex_session = codex.as_ref().map(|c| c.id.clone());
-    // a name from how the session was launched is for discovered sessions only, never a spawned or opted-out one (#3453)
-    let launch =
-        discover && codex.is_none() && !super::seat::asked_dynamic() && !super::seat::opted_out();
-    let launched_session = || match (is_hook, call.channel) {
-        (true, _) => stdin_session.clone(),
-        (false, true) => discover_session().ok().map(|f| f.session_id),
-        (false, false) => std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
+    let asked = settle::Asked {
+        who,
+        call,
+        stdin_session: stdin_session.as_deref(),
+        input: &input,
+        launch: may_take_launch_name(discover, codex.is_some()),
     };
-    // a typed name is a persistent seat, and interactive sessions that share it are numbered (#2771, #3453)
-    let declared = match declared {
-        Some(mut name) => {
-            if launch
-                && who.as_member.is_none()
-                && let Some(sid) = launched_session()
-                && let Some(base) =
-                    super::launch::over_typed(store, &sid, &name, is_hook || call.channel)?
-            {
-                name = base;
-            }
-            let typed = super::numbered::Typed {
-                name,
-                derived: false,
-                from_env: who.as_member.is_none(),
-                stdin_session: stdin_session.as_deref(),
-                stdin: input.value.as_ref(),
-            };
-            match super::numbered::settle(store, call, typed)? {
-                Some(name) => Some(name),
-                // a late end of a displaced session acts as nobody
-                None => return Ok(None),
-            }
-        }
-        // no typed name: the session's seat is claimed and noted here, and it stays session evidence below
-        None => {
-            let cwd = input.value.as_ref().and_then(|v| v.get("cwd")?.as_str());
-            if launch
-                && (is_hook || call.channel)
-                && let Some(sid) = launched_session()
-                && let Some(base) = super::launch::untyped(store, &sid, cwd, call.session_end)?
-            {
-                let typed = super::numbered::Typed {
-                    name: base,
-                    derived: true,
-                    from_env: true,
-                    stdin_session: Some(&sid),
-                    stdin: input.value.as_ref(),
-                };
-                if super::numbered::settle(store, call, typed)?.is_none() {
-                    return Ok(None);
-                }
-            }
-            None
-        }
+    let declared = match settle::settle_declared(&asked, store, declared)? {
+        settle::Settled::Name(name) => name,
+        // a late end of a displaced session acts as nobody
+        settle::Settled::Nobody => return Ok(None),
     };
     let probe = Probe {
         declared,
@@ -533,15 +519,10 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if let (Some(why), PeerEvidence::None) = (input.unreadable, &evidence) {
         return refuse_unreadable(why, call);
     }
-    if let Some(n) = notice {
-        eprintln!("klatch: {n}");
-    }
+    say(notice);
     let evidence = settle_name(evidence, store)?;
     let principal = unshadowed_principal(resolve_principal(&LocalIdentity, &evidence)?, store)?;
-    // a parent that ends releases the dynamic seats it left unreleased (#2771); the end of a session never fails
-    if call.session_end {
-        let _ = store.release_children_of(&principal.member, now());
-    }
+    release_at_end(call, store, &principal);
     Ok(Some(Caller {
         principal,
         session,
