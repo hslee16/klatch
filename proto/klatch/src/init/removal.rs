@@ -57,7 +57,8 @@ fn plan_removal(label: &'static str, path: PathBuf) -> anyhow::Result<Removal> {
 /// `init --uninstall`: ask the scope, read every file first, then show each diff and remove on a yes.
 pub(super) fn uninstall(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()> {
     let scope = io.choose_scope(options)?;
-    remove_from(options.yes, io, targets(scope, places)?)
+    remove_from(options.yes, io, targets(scope, places)?)?;
+    reply_note::remove_note(scope, options.yes, places.project_dir, io)
 }
 
 /// Read every file first, then show each diff and remove klatch's hooks on a yes (or `yes`).

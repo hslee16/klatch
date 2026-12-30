@@ -24,6 +24,9 @@ not touched. A settings file that holds nothing else once klatch's hooks are out
 leaves when it created the file) is deleted, so no empty file stays behind; a file with any other setting is kept.
 Running it again says there is nothing to remove, and `klatch init` puts the hooks back.
 
+With `--scope project` or `both` it also offers to take klatch's reply instruction (`klatch init --reply-note`) out of the
+project's `CLAUDE.md`; the rest of the file stays as it was, and a file that held nothing else is deleted.
+
 Sessions that are already open keep the hooks they started with until they end.
 
 ### The Pi and omp extension

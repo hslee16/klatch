@@ -273,3 +273,5 @@ domain/stats_check.rs	parse	"rules line {}: {why}"	at+0	a line number
 domain/stats_check.rs	parse	"rules line {}: {why}"	why	a literal of the code at every call of bad()
 gateway/gateway/pr_cap.rs	claim_within_pr_cap	"room {} holds at most {cap} open PRs ({} held); review or improve one of them instead, or release \\\n                 one that merged"	cap	a number the room's creator set
 gateway/gateway/pr_cap.rs	claim_within_pr_cap	"room {} holds at most {cap} open PRs ({} held); review or improve one of them instead, or release \\\n                 one that merged"	names.join(", ")	each name is built with shown(..), and the last is a count
+init/reply_note.rs	note_plan	"<let>"	project_dir.join("CLAUDE.md")	the operator's own project directory, not text of a caller; note_change puts it in an error only through shown_path
+init/reply_note.rs	remove_note	"<expression>"	project_dir.join("CLAUDE.md")	the operator's own project directory, not text of a caller; note_change puts it in an error only through shown_path

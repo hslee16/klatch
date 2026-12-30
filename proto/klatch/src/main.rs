@@ -286,6 +286,13 @@ enum Cmd {
         /// Remove the stop warning flag (and the Stop hook when nothing else needs it)
         #[arg(long)]
         no_stop_warn: bool,
+        /// Add a line to the project's CLAUDE.md telling the agent to reply to teammates without asking you first.
+        /// Without this or --no-reply-note, init shows the line and asks; --yes alone never adds it
+        #[arg(long, conflicts_with = "no_reply_note")]
+        reply_note: bool,
+        /// Remove that line, and do not offer it
+        #[arg(long)]
+        no_reply_note: bool,
         /// Hand a headless worker its unread mail before it may stop (off by default; #3059, #3157): a flag on the
         /// PostToolUse hook and a Stop hook that blocks the stop once, with the mail as the reason, so the worker
         /// continues. Check-once, never a wait; a stop that follows a block is allowed. For `claude -p` workers, not
@@ -351,7 +358,7 @@ enum Cmd {
         /// and keys
         #[arg(
             long,
-            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "wake_inbox", "no_wake_inbox", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
+            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "wake_inbox", "no_wake_inbox", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "reply_note", "no_reply_note", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
         )]
         uninstall: bool,
         /// With --harness: install even though the pi or omp on PATH is a version the extension was not tested on
@@ -729,6 +736,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_stop_warn,
             stop_mail,
             no_stop_mail,
+            reply_note,
+            no_reply_note,
             pre_edit_warn,
             no_pre_edit_warn,
             pre_edit_claims,
@@ -759,6 +768,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             machine_status: init::Switch::from_flags(machine_status, no_machine_status),
             stop_warn: init::Switch::from_flags(stop_warn, no_stop_warn),
             stop_mail: init::Switch::from_flags(stop_mail, no_stop_mail),
+            reply_note: init::Switch::from_flags(reply_note, no_reply_note),
             pre_edit_warn: init::Switch::from_flags(pre_edit_warn, no_pre_edit_warn),
             pre_edit_claims: init::Switch::from_flags(pre_edit_claims, no_pre_edit_claims),
             ensure_receivers: init::Ensure::from_flags(

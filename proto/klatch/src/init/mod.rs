@@ -53,6 +53,8 @@ pub struct Options {
     /// The ensure-receivers hook (#1341): SessionStart and Stop entries that run a configured command for local
     /// receivers (never the forwarder). Opt in with a command, opt out, or leave as is.
     pub ensure_receivers: Ensure,
+    /// The reply instruction in the project's CLAUDE.md (#3478): offered when left as is and there is someone to ask.
+    pub reply_note: Switch,
     /// Remove every hook klatch wrote instead of installing (#436); nothing else in the settings is touched.
     pub uninstall: bool,
     /// With `harness`: install on a harness version the extension was not tested on (#3081).
@@ -396,6 +398,7 @@ pub(crate) fn claude_only_flag(options: &Options, piomp: bool) -> Option<&'stati
         ),
         (options.stop_warn != Switch::Keep, "--stop-warn"),
         (options.stop_mail != Switch::Keep, "--stop-mail"),
+        (options.reply_note != Switch::Keep, "--reply-note"),
         (options.wake_inbox != Switch::Keep, "--wake-inbox"),
         (options.pre_edit_warn != Switch::Keep, "--pre-edit-warn"),
         (options.pre_edit_claims != Switch::Keep, "--pre-edit-claims"),
@@ -477,12 +480,21 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
         // hooks go to the user file only; the seat name still belongs to this project
         plans.push(channel::env_only_plan(places, name)?);
     }
+    let note = reply_note::note_plan(
+        options.reply_note,
+        options.yes,
+        choices.scope,
+        places.project_dir,
+    )?;
     scope::announce(choices.scope, places, io)?;
     for plan in plans {
         apply(plan, options.yes, io)?;
     }
     if let Some(resolved) = &channel {
         channel::register(resolved, options.yes, io)?;
+    }
+    if let Some(note) = note {
+        reply_note::write_note(note, options.yes, io)?;
     }
     write!(
         io.out,
@@ -521,6 +533,7 @@ mod pre_edit;
 #[cfg(test)]
 mod recheck_tests;
 mod removal;
+mod reply_note;
 mod scope;
 #[cfg(test)]
 mod scope_tests;

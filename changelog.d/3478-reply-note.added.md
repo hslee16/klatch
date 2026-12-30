@@ -1,0 +1,2 @@
+- `klatch init` offers to add an instruction to the project's CLAUDE.md so teammates get a reply without the user being asked; it writes only on a yes or `--reply-note`, never for `--yes` alone, and `--uninstall` or `--no-reply-note` removes it (#3478).
+- The line delivered with each message now says that replying to the sender needs no approval from the user (#3478).
