@@ -18,6 +18,7 @@ mod ask_routing_switch;
 mod asks;
 mod asks_notes;
 mod board;
+mod breaker_dm;
 mod breaker_flood;
 mod budget;
 mod canary_authz;

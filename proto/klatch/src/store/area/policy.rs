@@ -157,7 +157,7 @@ pub trait PolicyStore {
         unsupported("refusals")
     }
 
-    fn refusal_rules_since(&self, _member: &str, _since: i64) -> Result<Vec<String>> {
+    fn refusal_rules_since(&self, _member: &str, _since: i64) -> Result<Vec<(String, String)>> {
         unsupported("refusals")
     }
 }

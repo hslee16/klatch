@@ -1,0 +1,1 @@
+- A refused read of a direct message room no longer counts toward the circuit breaker, so a saved command that reads under an old member name cannot stop a member; the read stays refused and recorded. The `breaker` refusal names what was counted and the command that clears it (#3450).

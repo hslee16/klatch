@@ -6,7 +6,7 @@ use crate::store::Census;
 use crate::store::PolicyStore;
 use crate::store::area::{audit_target, is_proof_key, normalize_key};
 use crate::store::{NewAudit, NewRefusal};
-use crate::store::{SAFETY_RESERVE_ROWS, SAFETY_RESERVE_WINDOW_SECS, is_safety_rule};
+use crate::store::{SAFETY_RESERVE_ROWS, SAFETY_RESERVE_WINDOW_SECS, counts_toward_breaker};
 use rusqlite::{Row, params};
 
 /// The most refusal rows kept in one window (#2255): a flood past it is counted in the audit summary of the minute and
@@ -19,17 +19,20 @@ pub(in crate::store::sqlite) const REFUSAL_WINDOW_SECS: i64 = 60;
 pub(in crate::store::sqlite) const MAX_REFUSAL_CHARS: usize = 80;
 
 impl SqliteStore {
-    /// How many safety-rule refusal rows `member` has in the last [`SAFETY_RESERVE_WINDOW_SECS`] (#2343). The scan is
+    /// How many refusal rows that count toward the breaker `member` has in the last [`SAFETY_RESERVE_WINDOW_SECS`] (#2343). The scan is
     /// bounded by the rows of that window, never the whole table: it starts at the newest row older than the window
     /// (found walking back by the primary key, so at most the rows of the window) and reads only the rows after it.
     fn safety_rows_since(&self, member: &str, now: i64) -> Result<usize> {
         let rules = self.rows(
-            "SELECT rule FROM refusals WHERE member=?1
+            "SELECT rule,operation FROM refusals WHERE member=?1
                AND id > COALESCE((SELECT id FROM refusals WHERE ts < ?2 ORDER BY id DESC LIMIT 1), 0)",
             params![clip(member), now - SAFETY_RESERVE_WINDOW_SECS],
-            |r| r.get::<_, String>(0),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )?;
-        Ok(rules.iter().filter(|r| is_safety_rule(r)).count())
+        Ok(rules
+            .iter()
+            .filter(|(rule, op)| counts_toward_breaker(rule, op))
+            .count())
     }
 }
 
@@ -206,7 +209,7 @@ impl PolicyStore for SqliteStore {
             )?;
             // a full window still keeps a safety refusal of a member with fewer than SAFETY_RESERVE_ROWS in the
             // breaker window, so the breaker is never blinded by a flood of other refusals (#2343)
-            if kept == 0 && is_safety_rule(rule) && self.safety_rows_since(member, now)? < SAFETY_RESERVE_ROWS {
+            if kept == 0 && counts_toward_breaker(rule, operation) && self.safety_rows_since(member, now)? < SAFETY_RESERVE_ROWS {
                 return self.exec(
                     "INSERT INTO refusals(ts,member,room,operation,rule) VALUES(?1,?2,?3,?4,?5)",
                     params![now, clip(member), clip(room), clip(operation), clip(rule)],
@@ -268,11 +271,11 @@ impl PolicyStore for SqliteStore {
         )
     }
 
-    fn refusal_rules_since(&self, member: &str, since: i64) -> Result<Vec<String>> {
+    fn refusal_rules_since(&self, member: &str, since: i64) -> Result<Vec<(String, String)>> {
         self.rows(
-            "SELECT rule FROM refusals WHERE member=?1 AND ts>=?2 ORDER BY id",
+            "SELECT rule,operation FROM refusals WHERE member=?1 AND ts>=?2 ORDER BY id",
             params![member, since],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
 }

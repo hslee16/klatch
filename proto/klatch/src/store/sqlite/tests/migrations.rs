@@ -850,7 +850,9 @@ fn a_version_50_database_gains_the_refusals_member_index_and_keeps_its_refusals(
     );
     assert_eq!(version(&s), SCHEMA_VERSION);
     assert_eq!(objects_named(&s, "index", "refusals_member_ts"), 1);
-    assert_eq!(s.refusal_rules_since("bob", 0).unwrap(), vec!["scrub"]);
+    let rules = s.refusal_rules_since("bob", 0).unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].0, "scrub");
 }
 
 #[test]
