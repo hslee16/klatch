@@ -80,24 +80,27 @@ pub struct FsRegistry {
 }
 
 impl FsRegistry {
-    /// Whether every record of `session` is of an interactive Claude Code session in a terminal (#3453): `claude -p`,
-    /// the SDKs and the desktop app record another entrypoint. No record says no.
-    pub fn interactive_cli(&self, session: &str) -> bool {
+    /// Whether every record of `session` is of an interactive Claude Code session, in a terminal or in the desktop app
+    /// (#3453): `claude -p`, the SDKs and the agents the app runs by itself record another entrypoint. No record says no.
+    pub fn is_interactive(&self, session: &str) -> bool {
         self.interactive(session).is_some()
     }
 
-    /// What the records of an `interactive_cli` session say about its name and directory. The name is given only when
+    /// What the records of an `is_interactive` session say about its name and directory. The name is given only when
     /// a person typed it (`nameSource` is `user`), not one the harness made up.
     pub fn interactive(&self, session: &str) -> Option<Interactive> {
-        let terminal = |pid: u32| {
+        let persons = |pid: u32| {
             std::fs::read_to_string(self.dir.join(format!("{pid}.json")))
                 .ok()
                 .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                .filter(|v| v["kind"] == "interactive" && v["entrypoint"] == "cli")
+                .filter(|v| {
+                    let entry = v["entrypoint"].as_str();
+                    v["kind"] == "interactive" && matches!(entry, Some("cli" | "claude-desktop"))
+                })
         };
         let mut shown: Option<Interactive> = None;
         for r in self.records().0.iter().filter(|r| r.session_id == session) {
-            let typed = terminal(r.pid)?["nameSource"] == "user";
+            let typed = persons(r.pid)?["nameSource"] == "user";
             shown = Some(Interactive {
                 typed_name: r.name.clone().filter(|_| typed),
                 cwd: r.cwd.clone(),

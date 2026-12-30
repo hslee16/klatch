@@ -1,6 +1,6 @@
 //! Numbered seats (#3453): the sessions a person starts under one name get `name`, `name-2`, ... instead of taking one
 //! seat from each other. A session keeps the number it has; a new one takes the lowest free one and the mail waiting
-//! there. Only an interactive Claude Code session in a terminal is numbered: what cannot be shown to be one keeps the
+//! there. Only an interactive Claude Code session (terminal or desktop app) is numbered: what cannot be shown to be one keeps the
 //! typed name as it is.
 
 use super::seat::{SeatStep, at_hook_as, holder_running, keep_running_holder};
@@ -34,7 +34,7 @@ pub(super) fn settle(store: &SqliteStore, call: Call, typed: Typed) -> Result<Op
     let dynamic = super::seat::asked_dynamic();
     let numbering = typed.from_env && !dynamic;
     let interactive = |sid: &str| {
-        super::registry_and_domain().is_some_and(|(registry, _)| registry.interactive_cli(sid))
+        super::registry_and_domain().is_some_and(|(registry, _)| registry.is_interactive(sid))
     };
     if !call.hook {
         if !numbering {

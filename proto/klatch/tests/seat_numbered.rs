@@ -117,6 +117,29 @@ fn a_session_that_is_not_an_interactive_terminal_one_is_not_numbered() {
 }
 
 #[test]
+fn a_desktop_app_session_is_numbered_like_a_terminal_one() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "cli");
+    record(&h, 900_002, "sess-desk", "claude-desktop");
+    start(&h, "sess-a");
+    start(&h, "sess-desk");
+    post(&h, "sess-desk", "from the desktop");
+    assert_eq!(author_of(&h, "from the desktop"), "front-2");
+}
+
+#[test]
+fn an_agent_the_desktop_app_runs_by_itself_is_not_numbered() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "cli");
+    record(&h, 900_002, "sess-local", "local-agent");
+    record(&h, 900_003, "sess-sdk", "sdk-ts");
+    start(&h, "sess-a");
+    start(&h, "sess-local");
+    start(&h, "sess-sdk");
+    assert_lacks(&who(&h), &["front-2"]);
+}
+
+#[test]
 fn a_session_with_no_registry_record_is_not_numbered() {
     let h = Home::new().with_store();
     record(&h, 900_001, "sess-a", "cli");
