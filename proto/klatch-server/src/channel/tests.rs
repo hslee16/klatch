@@ -11,6 +11,8 @@ struct Fake {
     texts: RefCell<BTreeMap<i64, String>>,
     /// The mark is taken and changes nothing: what stays unread is counted again at the next look.
     mark_does_not_stick: bool,
+    /// Another channel server of this member marks first: this one's mark claims nothing.
+    another_claims_first: bool,
 }
 
 impl Fake {
@@ -53,15 +55,15 @@ impl Rooms for Fake {
         let keep = found.len().saturating_sub(unread);
         Ok(found.split_off(keep))
     }
-    fn wake_mark(&self, room: &str) -> Result<()> {
+    fn wake_mark(&self, room: &str) -> Result<bool> {
         self.marked.borrow_mut().push(room.into());
         if self.mark_does_not_stick {
-            return Ok(());
+            return Ok(true);
         }
         if let Some(r) = self.rooms.borrow_mut().get_mut(room) {
             r.0 = 0;
         }
-        Ok(())
+        Ok(!self.another_claims_first)
     }
     fn token(&self) -> Option<u64> {
         None
@@ -122,6 +124,20 @@ fn the_same_unread_messages_are_announced_once_even_when_the_mark_does_not_stick
     assert!(s.look(&fake).unwrap().is_empty(), "the same notice again");
     fake.room("lobby", (2, 70, "bob"));
     assert_eq!(s.look(&fake).unwrap().len(), 1, "a new message is news");
+    assert!(s.look(&fake).unwrap().is_empty());
+}
+
+/// #3180: two channel servers of one member wake on the same change and both count the message before either marks it.
+/// The one whose mark claims nothing says nothing.
+#[test]
+fn a_notice_another_channel_server_claimed_first_is_not_pushed() {
+    let fake = Fake {
+        another_claims_first: true,
+        ..Fake::default()
+    };
+    fake.room("lobby", (0, 0, "bob"));
+    let mut s = started(&fake);
+    fake.room("lobby", (1, 69, "bob"));
     assert!(s.look(&fake).unwrap().is_empty());
 }
 

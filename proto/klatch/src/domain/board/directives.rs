@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{BOARD_LIST_LIMIT, Board, Now, age_hm, more, section};
 use crate::domain::hook::clip;
-use crate::domain::{Message, flat, secs_between};
+use crate::domain::{Attribution, HUMAN_CLOSER, Message, flat, secs_between};
 
 /// What a directive starts with.
 pub const DIRECTIVE_PREFIX: &str = "directive:";
@@ -14,6 +14,14 @@ pub const DIRECTIVE_PREFIX: &str = "directive:";
 pub const DIRECTIVE_WORDS: [&str; 3] = [DIRECTIVE_PREFIX, "ack #", "declined #"];
 /// How long a directive stays listed.
 pub const DIRECTIVE_SHOWN_SECS: i64 = 24 * 3600;
+
+/// Whether `m` is a directive: the prefix, from a sender in `authorised` (the coordinating roles) or from the person,
+/// whose verified post under the reserved name only `klatch admin directive` writes.
+pub fn is_directive(m: &Message, authorised: &HashSet<String>) -> bool {
+    m.body.starts_with(DIRECTIVE_PREFIX)
+        && (authorised.contains(&m.sender)
+            || (m.sender == HUMAN_CLOSER && m.attribution == Attribution::Verified))
+}
 
 /// One listed directive and the answers of the other members.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +58,7 @@ pub fn directives(
 ) -> Vec<Directive> {
     messages
         .iter()
-        .filter(|m| authorised.contains(&m.sender))
+        .filter(|m| is_directive(m, authorised))
         .filter(|m| secs_between(now, m.ts) <= DIRECTIVE_SHOWN_SECS)
         .filter_map(|m| {
             let text = m.body.strip_prefix(DIRECTIVE_PREFIX)?.trim();

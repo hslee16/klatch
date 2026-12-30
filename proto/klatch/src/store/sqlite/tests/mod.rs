@@ -8,6 +8,7 @@ use std::time::Duration;
 mod anchors;
 mod archive;
 mod archive_files;
+mod archive_gaps;
 mod archive_rekey;
 mod ask_routing;
 mod audit_census;

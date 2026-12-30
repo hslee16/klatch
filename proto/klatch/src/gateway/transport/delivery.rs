@@ -25,8 +25,9 @@ pub trait Delivery {
     }
     /// How many unread messages the caller's narrowed view holds back in a room, and the newest seq (#673).
     fn outside_view(&self, room: &str) -> Result<Option<(usize, i64)>>;
-    /// Record that a watcher pointed at what is unread in the room; it stays unread and `wait` still sees it.
-    fn wake_mark(&self, room: &str) -> Result<()>;
+    /// Record that a watcher pointed at what is unread in the room; it stays unread and `wait` still sees it. False when
+    /// another watcher had already recorded it (#3180).
+    fn wake_mark(&self, room: &str) -> Result<bool>;
     /// A wait has looked at the room up to `seq`; the messages stay unread.
     fn wait_seen(&self, room: &str, seq: i64) -> Result<()>;
     /// The store's change token (#616): differs after any other connection commits. A waiter takes it before it polls
@@ -62,7 +63,7 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Delivery for Direct<S, G> {
     fn outside_view(&self, room: &str) -> Result<Option<(usize, i64)>> {
         self.gateway.outside_view(&self.principal, room)
     }
-    fn wake_mark(&self, room: &str) -> Result<()> {
+    fn wake_mark(&self, room: &str) -> Result<bool> {
         self.gateway.wake_mark(&self.principal, room)
     }
     fn wait_seen(&self, room: &str, seq: i64) -> Result<()> {
@@ -92,7 +93,7 @@ impl Delivery for SharedTransport {
         wake_summary(room: &str) -> Result<(usize, i64)>;
         wake_why(room: &str) -> Result<crate::domain::WakeWhy>;
         outside_view(room: &str) -> Result<Option<(usize, i64)>>;
-        wake_mark(room: &str) -> Result<()>;
+        wake_mark(room: &str) -> Result<bool>;
         wait_seen(room: &str, seq: i64) -> Result<()>;
         set_muted(room: &str, muted: bool) -> Result<()>;
         delivery_view() -> Result<crate::gateway::DeliveryView>;

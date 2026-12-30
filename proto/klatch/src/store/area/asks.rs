@@ -260,9 +260,10 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(Vec::new())
     }
 
-    /// Remember that surface `bit` pointed out these asks to `member`. The default remembers nothing.
-    fn mark_told(&self, _room: &str, _member: &str, _seqs: &[i64], _bit: i64) -> Result<()> {
-        Ok(())
+    /// Remember that surface `bit` pointed out these asks to `member`. True when this call was the first to mark one of
+    /// them (#3180). The default remembers nothing, so it is always true.
+    fn mark_told(&self, _room: &str, _member: &str, _seqs: &[i64], _bit: i64) -> Result<bool> {
+        Ok(true)
     }
 
     /// Every routing event recorded for `room` as (seq, outcome, ts), by ask and time (#1407). The default knows none.

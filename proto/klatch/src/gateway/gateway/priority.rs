@@ -44,9 +44,7 @@ impl Reach<'_> {
 
     /// A `directive:` of a coordinating role (#3063): the role gives it its authority, never the word alone.
     fn is_directive(&self, m: &Message) -> bool {
-        m.sender != self.me
-            && self.coordinators.contains(&m.sender)
-            && m.body.starts_with(crate::domain::DIRECTIVE_PREFIX)
+        m.sender != self.me && crate::domain::is_directive(m, &self.coordinators)
     }
 
     /// An ask that is addressed to the caller, could be answered by it, or was routed to it.

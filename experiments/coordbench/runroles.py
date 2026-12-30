@@ -75,7 +75,7 @@ class RoleSupport:
         self.git(["clone", "-q", "--no-local", self.origin, clone], self.scratch, self.henv)  # #1435: see checks_now
         append_exclude(clone)
         self.clones[name2] = clone
-        if self.arm.startswith("K") and self.arm != "K1":
+        if self.arm.startswith("K") and self.arm not in ("K1", "K1P"):
             p = subprocess.run([self.a.klatch_bin, "init", "--scope", "project", "--yes", "--as-member", name2],
                                cwd=clone, env=dict(self.henv, **self.kenv, KLATCH_NAME=name2), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)

@@ -1,1 +1,0 @@
-- A session that is idle keeps its persistent seat while its process runs: a second session with the same typed name is now refused instead of taking the seat after two idle minutes (#3410).

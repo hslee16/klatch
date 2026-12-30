@@ -1,1 +1,0 @@
-- `proto/scripts/team` gives each worker the team block when the room has no goal (`klatch convention --team --no-goal` prints it); a room with a goal gets the block at session start, as before (#3056).

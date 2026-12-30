@@ -160,5 +160,65 @@ class Orphans(unittest.TestCase):
                 self.check_stand_in(p, 2)
 
 
+    @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+    def test_gate_tmux_drivers_start_nothing_before_the_guard(self):
+        # #3436: tmux starts the pane in its own server; a kill between that and the guard must not leave it behind
+        self.env["TMUX_TMPDIR"] = self.tmp
+
+        def tmux(*a):
+            return subprocess.run(["tmux", "-L", "gates", *a], env=self.env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True).stdout
+
+        def reap():
+            tmux("kill-server")
+            for pid in self.started():
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+        self.addCleanup(reap)
+        for name, args in (("tui.py", []), ("wake.py", ["--delay", "1"])):
+            with self.subTest(name):
+                mark = os.path.join(self.tmp, name + ".guarding")
+                driver = os.path.join(EXP, "gates", name)
+                p = self.python(EXP, "import runpy, time, orphan_guard\n"
+                                     "def held(*a, **k):\n    open(%r, 'w').close(); time.sleep(90)\n"
+                                     "orphan_guard.guard = held\n"
+                                     "sys.argv = [%r, '--bin', %r] + %r\n"
+                                     "runpy.run_path(%r, run_name='__main__')" % (mark, driver, self.stand_in(), args, driver))
+                self.assertTrue(wait_until(lambda: os.path.exists(mark)), "no pane: " + self.output())
+                time.sleep(1)
+                self.assertEqual(self.started(), [], "the command ran before it was guarded")
+                p.kill()
+                p.wait()
+                self.assertTrue(wait_until(lambda: not tmux("list-sessions"), 15), tmux("list-sessions"))
+
+    @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+    def test_wake_trial_leaves_no_session(self):
+        # #3443: a killed trial must not leave its claude session running; a stand-in claude and klatch, no model
+        self.env["TMUX_TMPDIR"] = self.tmp
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.mkdir(bin_dir)
+        os.rename(self.stand_in(), os.path.join(bin_dir, "claude"))
+        self.env.update(PATH=bin_dir + os.pathsep + self.env["PATH"], KLATCH_BIN=shutil.which("true"))
+        self.addCleanup(subprocess.run, ["tmux", "kill-server"], env=self.env, stderr=subprocess.DEVNULL)
+        trial = os.path.join(EXP, "wake", "trial.sh")
+        for name, sig in (("the script", signal.SIGKILL), ("its group", None), ("terminated", signal.SIGTERM)):
+            with self.subTest(name):
+                if os.path.exists(self.pids):
+                    os.remove(self.pids)
+                p = self.harness(["bash", trial, "none"])
+                got = wait_until(lambda: len(self.started()) >= 2 and self.started())
+                self.assertTrue(got, "the stand-in did not start: " + self.output())
+                if sig is None:
+                    os.killpg(p.pid, signal.SIGKILL)
+                else:
+                    p.send_signal(sig)
+                p.wait(timeout=30)
+                wait_until(lambda: not any(alive(q) for q in got), 15)
+                left = [q for q in got if alive(q)]
+                for q in left:
+                    os.kill(q, signal.SIGKILL)
+                self.assertEqual(left, [], "the session outlived the trial")
+
+
 if __name__ == "__main__":
     unittest.main()

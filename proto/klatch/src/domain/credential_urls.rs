@@ -189,3 +189,40 @@ pub(super) fn without_url_references(text: &str) -> Cow<'_, str> {
     out.push_str(&text[copied..]);
     Cow::Owned(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reference_with_no_name_is_not_one() {
+        assert_eq!(braced("${A:-}"), Some(6));
+        assert_eq!(braced("${}"), None);
+        assert_eq!(braced("${:-}"), None);
+        assert_eq!(subscript("[k]"), Some(3));
+        assert_eq!(subscript("[]"), None);
+        assert_eq!(subscript("['']"), None);
+    }
+
+    #[test]
+    fn a_slash_or_a_space_ends_the_search_for_the_closing_brace() {
+        assert_eq!(closed_braces("${a-${b}}"), Some(9));
+        assert_eq!(closed_braces("${a/b}"), None);
+        assert_eq!(closed_braces("${a b}"), None);
+        assert_eq!(closed_braces("${a\tb}"), None);
+    }
+
+    #[test]
+    fn a_name_with_no_mark_and_no_subscript_is_left_to_the_label_rules() {
+        assert_eq!(dollar("$ABC!"), Some(5));
+        assert_eq!(dollar("$ABC"), None);
+        assert_eq!(dollar("$ABC@host"), None);
+    }
+
+    #[test]
+    fn a_host_is_at_least_one_byte() {
+        assert!(host_follows("h/x"));
+        assert!(!host_follows(""));
+        assert!(!host_follows("/x"));
+    }
+}

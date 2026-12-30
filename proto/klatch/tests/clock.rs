@@ -71,7 +71,8 @@ fn the_test_build_honours_klatch_now_and_says_it_is_a_test_build() {
 fn fake_claude(h: &Home) -> std::process::Child {
     let program = h.0.join("claude");
     std::fs::copy(env!("CARGO_BIN_EXE_klatch"), &program).unwrap();
-    Command::new(&program)
+    let mut command = Command::new(&program);
+    command
         .args(["serve", "--stdio"])
         .env_remove("KLATCH_IDENTITY_FILE")
         .env("KLATCH_NAME", "fake")
@@ -79,9 +80,8 @@ fn fake_claude(h: &Home) -> std::process::Child {
         .env("KLATCH_KEY_DIR", h.0.join("fake-keys"))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap()
+        .stderr(std::process::Stdio::null());
+    common::retry_while_busy(|| command.spawn()).unwrap()
 }
 
 /// The registry record the harness keeps for the running session `sid`.

@@ -495,6 +495,12 @@ impl UsageStats {
             "kinds": pairs(&self.kinds),
             "status_messages": self.status_messages,
             "asks": json_asks(&self.asks),
+            // one room's chain of dependent asks and answers (#3061); null over all rooms and where nobody answered
+            "critical_path": self.handoff.as_ref().map(|c| json!({
+                "seconds": c.seconds,
+                "start": c.start,
+                "links": c.links.iter().map(|(member, s)| json!({"member": member, "seconds": s})).collect::<Vec<_>>(),
+            })),
             "goals": {"counted": self.goals.counted, "pipeline": self.goals.pipeline},
             "claims": json_claims(self),
         });

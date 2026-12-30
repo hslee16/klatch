@@ -64,7 +64,8 @@ fn the_result_names_exactly_the_room_the_seq_and_the_id() {
         .cloned()
         .collect();
     keys.sort();
-    assert_eq!(keys, vec!["id", "room", "seq"]);
+    // `addressed` (#3252): bob was never seen here, and the sender is told.
+    assert_eq!(keys, vec!["addressed", "id", "room", "seq"]);
 }
 
 #[test]

@@ -8,6 +8,14 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
+/// An installed copy without the line that records which directories the install made.
+fn without_made(text: String) -> String {
+    text.lines()
+        .filter(|l| !l.starts_with("// klatch init made this many"))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
 /// The extension the binary carries: the one file of the crate, which the tests also load.
 const EXTENSION: &str = include_str!("../assets/pi-omp/klatch.ts");
 
@@ -33,6 +41,19 @@ impl Ext {
         self.setup.home().join("chosen-dir")
     }
     fn init(&self, harness: &str, args: &[&str], stdin: &str) -> Output {
+        self.init_on(harness, args, stdin, None)
+    }
+    /// A `pi` or `omp` on PATH that answers `--version` with `answer`; returns the directory.
+    fn harness_on_path(&self, harness: &str, answer: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = self.setup.home().join("fake-bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join(harness);
+        std::fs::write(&exe, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    }
+    fn init_on(&self, harness: &str, args: &[&str], stdin: &str, path: Option<&PathBuf>) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_klatch"));
         cmd.env_remove("KLATCH_IDENTITY_FILE")
             .env_clear()
@@ -43,6 +64,9 @@ impl Ext {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(dir) = path {
+            cmd.env("PATH", dir);
+        }
         let mut child = cmd.spawn().unwrap();
         child
             .stdin
@@ -69,7 +93,7 @@ fn the_user_scope_installs_the_extension_for_each_harness() {
         let o = e.init(harness, &["--scope", "user", "--yes"], "");
         assert!(o.status.success(), "{}", out(&o));
         assert_eq!(
-            std::fs::read_to_string(e.user_file(harness)).unwrap(),
+            without_made(std::fs::read_to_string(e.user_file(harness)).unwrap()),
             EXTENSION,
             "{harness}"
         );
@@ -79,6 +103,14 @@ fn the_user_scope_installs_the_extension_for_each_harness() {
             text.contains("not verified"),
             "stays unverified until run live: {text}"
         );
+        let copies: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("model provider"))
+            .collect();
+        assert_eq!(copies.len(), 1, "where the text goes (#3087): {text}");
+        for part in ["plaintext", "session file", "sealed rooms", "SECURITY.md"] {
+            assert!(copies[0].contains(part), "{part}: {text}");
+        }
         assert!(
             text.contains("KLATCH_ENFORCE=1"),
             "how to turn enforcement on: {text}"
@@ -97,7 +129,10 @@ fn an_explicit_directory_installs_there_and_says_how_to_load_it() {
     );
     assert!(o.status.success(), "{}", out(&o));
     let file = dir.join("klatch.ts");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), EXTENSION);
+    assert_eq!(
+        without_made(std::fs::read_to_string(&file).unwrap()),
+        EXTENSION
+    );
     assert!(
         out(&o).contains(&format!("-e {}", file.display())),
         "{}",
@@ -155,7 +190,10 @@ fn an_older_klatch_copy_is_replaced_and_a_foreign_file_is_not() {
     .unwrap();
     let o = e.init("omp", &["--scope", "user", "--yes"], "");
     assert!(o.status.success(), "{}", out(&o));
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), EXTENSION);
+    assert_eq!(
+        without_made(std::fs::read_to_string(&file).unwrap()),
+        EXTENSION
+    );
 
     let f = Ext::new();
     let foreign = f.user_file("omp");
@@ -216,7 +254,7 @@ const OFF: &str = "const ENFORCE_BY_DEFAULT = false;";
 const ON: &str = "const ENFORCE_BY_DEFAULT = true;";
 
 fn installed(e: &Ext, harness: &str) -> String {
-    std::fs::read_to_string(e.user_file(harness)).unwrap()
+    without_made(std::fs::read_to_string(e.user_file(harness)).unwrap())
 }
 
 /// The points the owner asked the prompt and the help to make (#3081, 2026-12-18).
@@ -317,4 +355,54 @@ fn activity_events_are_off_until_machine_status_is_asked_for_and_a_rerun_keeps_i
     );
     assert!(o.status.success(), "{}", out(&o));
     assert_eq!(installed(&e, "omp"), EXTENSION);
+}
+
+/// #3081: an install on a harness version the extension was not tested on warns and writes nothing, unless forced.
+#[test]
+fn an_untested_harness_version_warns_and_installs_nothing_without_force() {
+    for (harness, answer) in [("pi", "1.11.0"), ("omp", "omp/19.8.0")] {
+        let e = Ext::new();
+        let bin = e.harness_on_path(harness, answer);
+        let args = ["--scope", "user", "--yes"];
+        let o = e.init_on(harness, &args, "", Some(&bin));
+        assert!(!o.status.success(), "{}", out(&o));
+        assert!(out(&o).contains("--force"), "{}", out(&o));
+        assert!(!e.user_file(harness).exists(), "{}", out(&o));
+        let o = e.init_on(harness, &[&args[..], &["--force"]].concat(), "", Some(&bin));
+        assert!(o.status.success(), "{}", out(&o));
+        assert!(out(&o).contains("warning"), "{}", out(&o));
+        assert!(e.user_file(harness).exists());
+    }
+}
+
+#[test]
+fn a_tested_version_or_an_answer_that_is_no_version_installs() {
+    for (harness, answer) in [("pi", "1.10.3"), ("omp", "omp/19.7.0"), ("pi", "what")] {
+        let e = Ext::new();
+        let bin = e.harness_on_path(harness, answer);
+        let o = e.init_on(harness, &["--scope", "user", "--yes"], "", Some(&bin));
+        assert!(o.status.success(), "{answer}: {}", out(&o));
+        assert!(!out(&o).contains("warning"), "{}", out(&o));
+        assert!(e.user_file(harness).exists());
+    }
+}
+
+/// #3081: uninstall leaves the home as it was: the directories the install made go, the ones that were there stay.
+#[test]
+fn uninstall_removes_the_directories_the_install_made_and_no_others() {
+    let e = Ext::new();
+    let args = ["--scope", "user", "--yes"];
+    let un = ["--scope", "user", "--uninstall", "--yes"];
+    let top = e.setup.home().join(".pi");
+    assert!(!top.exists());
+    e.init("pi", &args, "");
+    // a second run keeps what the first one recorded
+    e.init("pi", &[&args[..], &["--enforce"]].concat(), "");
+    let o = e.init("pi", &un, "");
+    assert!(!top.exists(), "{}", out(&o));
+
+    std::fs::create_dir_all(top.join("agent").join("extensions")).unwrap();
+    e.init("pi", &args, "");
+    let o = e.init("pi", &un, "");
+    assert!(top.join("agent").join("extensions").exists(), "{}", out(&o));
 }

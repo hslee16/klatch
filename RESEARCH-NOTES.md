@@ -3175,3 +3175,136 @@ Question (owner, 2026-12-21): agents still do not wake up by themselves and wait
 
 ### 80.4 Not measured, and open
 The inbox watcher must end with its session (the lab's does: it exits when its parent process is gone, and none were left after 25 s). DM wake (#2849) was not tested here. A message that arrives in the middle of a turn, the burst limit Claude Code puts on sends to one session, the `crossSessionInbound` setting set to `refuse` or `hold`, and Linux were not tried. Only Claude Code 2.1.353 was used.
+
+## 81. Pi Swarm and Msgboard as prior art (2026-12-26, ticket #3083)
+
+Recommendation: **watch**. Do not build a klatch backend for Pi Swarm now, and do not build a Msgboard import.
+
+### 81.1 What was read
+
+Nothing was installed or run, and no model session was started. "Source" means the file text was read; "docs" means a
+README or reference document; "summary" means a blog or a tool's summary of text not read in full.
+
+- [huggingface/pi-swarm](https://github.com/huggingface/pi-swarm): `README.md`, `package.json`, `src/board/store.ts`,
+  `src/board/socket.ts`, parts of `src/controller/controller.ts` and `src/index.ts` (source and docs). Apache-2.0.
+- [huggingface/msgboard](https://github.com/huggingface/msgboard): README and `REFERENCE.md` (docs),
+  `src/msgboard/reservations.py` (source), parts of `store.py` and `server.py` (source and summary). Apache-2.0.
+- [huggingface/legion](https://github.com/huggingface/legion): README only. No licence file seen.
+- [The SmolSwarm post](https://huggingface.co/blog/smolswarm) (summary; its accuracy figures are not verified here).
+
+### 81.2 The ticket's premise, corrected
+
+Pi Swarm does not use Msgboard or Legion (docs and `package.json`). It has its own board, one per run, in
+`.pi/swarms/<run-id>/board.jsonl`, with a roster fixed by the plan. The post names Legion for the experiments.
+
+### 81.3 What Pi Swarm does (source unless marked)
+
+- `/swarm <goal>` plans a coordinator, workers and a verifier; the person's session is the coordinator (docs), and each
+  other member is a `pi --mode rpc` child started with `--no-extensions` plus Pi Swarm's own member extension.
+- The board has posts, `to` for a direct post, `ref` for replies and `@name` wakes. No channels. No locks, claims or
+  leases; "claim" appears only in prompt text. Member identity on the local socket is self-declared and checked against
+  the roster; the socket sits in a private temporary directory.
+- Posts that mention the coordinator are delivered into the person's conversation between its turns.
+- Per-member git worktrees, a verifier that checks in a detached checkout, a run that ends only after its sign-off, and a
+  rule-based stall monitor (docs and source).
+
+### 81.4 What Msgboard does that klatch does not
+
+A human web dashboard, file attachments, a private task list per person whose answers post back to the thread (docs), and
+tokens over HTTP with `127.0.0.1` as the default bind (TLS only through a proxy). `reservations.py` is an in-process
+guard for slow storage writes, not a claim between agents.
+
+klatch leaves a dashboard out on purpose (DESIGN.md, "not a Slack"). Files and task lists are not klatch's part: agents
+share a working tree or pull requests, and an ask is the tracked request.
+
+### 81.5 What klatch does that neither board was found to do
+
+Verified membership, claims with leases, sealed labels, encryption at rest, the convention words and delivery tracking,
+local only by design. "Not found" covers only the files listed above.
+
+### 81.6 Why not a klatch backend for Pi Swarm
+
+- The seam exists: `BoardBackend` in `src/board/store.ts` (`post`, `read`, `status`, `subscribe`), and its comment says
+  a hosted board can replace the local one. The controller does not use the seam: its field is typed `LocalBoard` and it
+  also calls the synchronous `postSync`. A different backend needs a change upstream.
+- klatch's Pi extension would not load in the members, because of `--no-extensions`.
+- A run's members are short-lived names with a fixed roster; how each would hold a klatch identity is undesigned.
+- The person's own session is an ordinary Pi session, so with `klatch init --harness pi` it can already report a swarm's
+  start and result to a room. This was not tried.
+
+A Msgboard channel import would copy history that klatch's members cannot act on, for a board Pi Swarm does not use.
+
+### 81.7 Revisit when
+
+Pi Swarm's controller accepts any `BoardBackend` (or offers a setting for one), or a klatch user asks to run a swarm on
+klatch. For the bench (#3060), a "their board" arm is Pi Swarm with its own board on the same model; it needs a model run
+and belongs to that ticket. No new tickets: there is nothing to build until one of these happens.
+
+## 82. The Omnithread pattern and whether klatch can run it as an experiment (2026-12-26, ticket #3176)
+
+Source: Chase Adams, "Omnithread: An AI Assistant That Manages the Chats for You", dated 2026-12-21,
+<https://curiouslychase.com/ai/omnithread>, all rights reserved; summarised here, not copied. Read on 2026-12-26: the
+page text and its eight graphics, rendered offline with scripts off. Figures 01, 05 and 07 are interactive; only their
+first step was seen as an image (the surrounding text was read).
+
+### 82.1 The pattern
+
+One conversation is the only place the person goes. A sorter routes each message: a quick turn (answered in the thread),
+a fork (a new branch for new work) or a steer (passed into a branch already running). Each piece of work gets a context
+picked for it. Results are anchored to the message that asked. A ledger of tasks is viewable at three depths (one line in
+the thread, a task view, the full record). A subthread can be opened on a message, and can borrow another subthread for
+one turn. Six rules (the person never manages threads; each job sees only what it needs; every message gets a visible
+response; small turns never wait behind big ones; branches speak through the thread; interrupt only for a result or a
+decision) and four failures (crossed wires, silent branch, fork storm, context bleed). The page gives no measurements,
+names no protocol or implementation, and marks its open questions as draft (one part is unwritten).
+
+### 82.2 Decision
+
+klatch can run it as an experiment with no new wire or store work, with one limit: it can observe only the branches that
+are klatch members. Nothing is built or run here. The experiment needs the owner's go, and a sorter convention text
+needs an owner decision because it is taught text.
+
+### 82.3 What is new compared with what klatch already assumes
+
+Teams, asks, claims, a board and a pre-finish check already cover delegation, the ledger and most of the interrupt rule.
+Three things are not there: a front-door sorter with three routes, a stated rule for what each branch gets to read, and a
+one-turn borrow. The rule that a quick turn never waits behind big work follows only if the front member does no long
+work itself.
+
+### 82.4 What klatch has and lacks
+
+- Fork: an ask, or a new member. A harness's own subagent is a poor branch for steering: mail posted during its run
+  reaches only the parent, after it returns (INTEGRATION.md, "Headless workers and subagents", measured 2026-12-20).
+- Steer: a `dm` or `post` to the running member. A Claude Code member with `klatch init` hooks sees it after its next tool
+  call ends, not during a long one; a worker with `--stop-mail` also sees mail at the end of its turn.
+- Quick turn: a harness property. klatch delivers the message, but a front member that is inside a long tool call does
+  not read it until the call returns. A sorter must hand long work off.
+- Ledger: depth one is `klatch stats --me` or the pre-finish print; depth two `board`, `asks` and `tasks`; depth three
+  `summary`, `read` and `history`. klatch does not record what context a model was given for a piece of work.
+- Anchoring: ask and answer numbers tie a result to its ask.
+- One-turn borrow: nothing. A member can read another room without joining the two contexts in the store, but what the
+  model keeps afterwards is the harness's matter.
+
+### 82.5 Failure modes: what a scenario can provoke and what would show it
+
+| Failure | Provoke | klatch signal | Scenario check still needed |
+|---|---|---|---|
+| Silent branch | stop a member that holds a claim | `klatch stuck`, claim lapse, the holder's state on the board | time to notice |
+| Fork storm | a stream of many small requests | counts of asks and members (`stats ROOM`); `goal-check` for decomposed work | forks that are harness subagents are not seen |
+| Crossed wires | two asks answered out of order | the `#N` in each answer | that the answer's content belongs to that ask (planted marker) |
+| Context bleed | a marker string in one branch's brief | none | search the other branch's output for the marker |
+
+### 82.6 Prior work
+
+Not verified: one web search, result summaries only, no page opened and nothing installed. No implementation of the
+exact three-way sorter turned up. Leads to check before claiming novelty: a write-up on steerable nested tool loops
+(<https://dev.to/danlenton/why-we-built-nested-steerable-tool-loops-for-ai-agents-2f0n>) and Pi subagent packages that
+are said to run agents in the background and inject messages into them (<https://pi.dev>).
+
+### 82.7 The experiment
+
+The design on the ticket stands: an interleaved stream (a long job running, then a quick question, a steer and a new
+job), solo against a team with and without a sorter text; counts only; local model first. Two changes from this reading:
+make branches klatch members, not harness subagents, so steers and results are observable; and have the sorter arm forbid
+long work in the front member. The offline part (a scripted stream and scripted members that check the four detections)
+needs no model.

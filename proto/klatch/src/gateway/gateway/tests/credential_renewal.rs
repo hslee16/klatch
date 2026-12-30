@@ -276,3 +276,22 @@ fn a_request_that_is_not_a_hook_run_on_the_own_record_does_not_renew() {
     g.note_member_mode(&who, "default").unwrap();
     assert_eq!(expires(&g), 1_600);
 }
+
+/// The least gain that renews is a tenth of the idle timeout: with 100 s, ten.
+#[test]
+fn a_renewal_needs_a_gain_of_a_tenth_of_the_idle_timeout() {
+    let (g, t) = timed();
+    let token = g
+        .admin_issue_credential(&admin(), &spec("w-1", 100, None))
+        .unwrap();
+    let who = g.verify_credential("w-1", &token).unwrap();
+    g.join(&who, "r").unwrap();
+    assert_eq!(expires(&g), 1_100);
+    t.set(1_009);
+    g.post(&who, "r", "nine seconds on").unwrap();
+    assert_eq!(expires(&g), 1_100, "nine seconds is under the step");
+    t.set(1_010);
+    g.post(&who, "r", "ten seconds on").unwrap();
+    assert_eq!(expires(&g), 1_110);
+    assert_eq!(renewals(&g), 1);
+}

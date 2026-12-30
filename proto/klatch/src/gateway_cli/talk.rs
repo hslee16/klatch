@@ -29,6 +29,11 @@ impl Said {
     }
 }
 
+/// The daemon's lines on the addressees, flattened, then `last`.
+pub(super) fn noted(notes: Vec<String>, last: Option<String>) -> Vec<String> {
+    notes.iter().map(|n| flat(n)).chain(last).collect()
+}
+
 pub(super) fn say(said: Said, out: &mut dyn Write, err: &mut dyn Write) -> std::io::Result<()> {
     for line in said.err {
         writeln!(err, "{line}")?;
@@ -96,7 +101,7 @@ fn dm(client: &mut Client, (member, body): (&str, &str), label: Option<&str>) ->
             "sent to {} in room {room} (queued; `klatch read {room}` shows the thread)",
             safe_line(member)
         )],
-        err: vec![dm_wake_note(member)],
+        err: noted(client.take_addressed(), Some(dm_wake_note(member))),
     })
 }
 
@@ -195,9 +200,13 @@ fn ask(
         declared.push_str(&format!(", {} ref{s}", refs.len()));
     }
     let room = safe_line(room);
-    Ok(Said::line(format!(
+    let line = format!(
         "asked #{seq} in {room}{declared} (queued; `klatch history {room}` shows the answer)"
-    )))
+    );
+    Ok(Said {
+        out: vec![line],
+        err: noted(client.take_addressed(), None),
+    })
 }
 
 /// `ask --to`: the ask as a dm, only to a member the caller shares a room with, as the direct command does.
@@ -225,7 +234,7 @@ fn ask_to(client: &mut Client, (to, text): (&str, &str)) -> Result<Said> {
             "asked #{seq} of {} in room {room} (private, queued; `klatch history {room}` shows the answer)",
             safe_line(to)
         )],
-        err: vec![dm_wake_note(to)],
+        err: noted(client.take_addressed(), Some(dm_wake_note(to))),
     })
 }
 
@@ -331,6 +340,7 @@ pub(super) fn domain_message(m: crate::client::Message) -> Message {
         kind: m.kind,
         payload: m.payload,
         advisory: m.advisory,
+        directive: m.directive,
         scope: m.scope,
         refs: m.refs.iter().map(ask_ref).collect(),
     }
@@ -340,11 +350,12 @@ pub(super) fn domain_message(m: crate::client::Message) -> Message {
 pub(super) fn row(m: crate::client::Message) -> String {
     let m = domain_message(m);
     format!(
-        "[{} {} {}] {}{}{}{}",
+        "[{} {} {}] {}{}{}{}{}",
         m.seq,
         m.ts,
         safe_line(&m.sender_label()),
         crate::domain::body_flat(&m.body),
+        m.reply_mark(),
         m.scope_mark(),
         m.refs_mark(),
         m.handoff_mark()

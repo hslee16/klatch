@@ -24,7 +24,7 @@ Claude Code channel, see `proto/klatch-server/README.md`; not published).
 | bench history and drift (outside the repo; see the design item 209) | `klatch-bench --record` after a run, then `klatch-bench --trend` (flags a metric over 1.5x baseline in each of the last 5 runs) |
 | Linux portability (glibc needs, musl static builds) | Actions, Linux portability, Run workflow; switch it on for pull requests at v1.0 |
 | Linux key custody (the Secret Service against a real gnome-keyring, the headless fallbacks, key latency) | `proto/linux-keys/run.sh` (Docker; `--bench` adds latency), or Actions, Linux keys, Run workflow; run it after changing `proto/klatch/src/keys`, `member/custody.rs` or `proto/linux-keys` |
-| mutation survivors of `keys::linux` (`src/keys/linux.rs` is not compiled on macOS; cargo-mutants on an ubuntu runner, #1602) | Actions, Linux mutants, Run workflow, or `gh workflow run linux-mutants.yml` (input `file`, default `src/keys/linux.rs`); the artifact `linux-mutants-out-0` holds `mutants.out` (`missed.txt` lists the survivors) and a builder then pins each one with a test. For a module of `proto/scripts/mutants`: `-f module=NAME -f shards=N` (one artifact per shard; these are Linux numbers, #2293) |
+| mutation survivors of `keys::linux` (`src/keys/linux.rs` is not compiled on macOS; cargo-mutants on an ubuntu runner, #1602) | Actions, Linux mutants, Run workflow, or `gh workflow run linux-mutants.yml` (input `file`, default `src/keys/linux.rs`); the artifact `linux-mutants-out-0` holds `mutants.out` (`missed.txt` lists the survivors) and a builder then pins each one with a test. For a module of `proto/scripts/mutants`: `-f module=NAME -f shards=N` (one artifact per shard; these are Linux numbers, #2293) A shard that lost its runner is repeated alone with `-f only=N` (same `module` and `shards`); watch the live log, which names each mutant as it starts (#3444). |
 | the declared minimum Rust (builds and compiles the tests with exactly the `rust-version` of `proto/Cargo.toml`, #2176) | Actions, Min Rust, Run workflow, or `gh workflow run min-rust.yml`; on failure raise `rust-version` in `Cargo.toml`, the README and `proto/klatch/tests/rust_version.rs` together |
 | release dry run (every build a release does, nothing published) | Actions, Release dry run, Run workflow |
 | fuzzing | `cargo +nightly fuzz run decode` in `proto/klatch` |
@@ -152,7 +152,7 @@ Scope (#3115): when every file a change touches is independent of Rust (a change
 TypeScript or coordbench file that no Rust source names), the gate skips the eleven steps that only compile or test Rust,
 names each skipped step with its reason, and runs the rest. `proto/scripts/gate-scope` decides; a file under `proto/`,
 `.github/`, `release/`, `install/`, `fixtures/` or `wire/`, a top-level file, or a file a Rust source names by its exact path
-is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (most of step 11's time) are skipped and the gate says so. When the Rust steps are skipped, `gate-scope --suites` also reads `release/suite-map.list` (#3113) and the gate skips the coordbench, bench scenario or TypeScript step that the changed paths cannot reach; a path with no line in the map runs all three, and the gate test `gate-scope --unmapped` fails until a new directory has one. CI does not read the map: it keeps the Rust rule above.
+is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (most of step 11's time) are skipped and the gate says so. When the Rust steps are skipped, `gate-scope --suites` also reads `release/suite-map.list` (#3113) and the gate skips what the changed paths cannot reach: the coordbench, bench scenario and TypeScript steps, and in step 11 the Python client tests (about 100 s) and the experiment tests (about 57 s); a path with no line in the map runs them all, and the gate test `gate-scope --unmapped` fails until a new directory has one. CI does not read the map: it keeps the Rust rule above.
 
 Time: over 20 full runs recorded on one machine in December 2026, the gate took a median of 1455 s (1019 to 1714 s), not counting a wait for the build slot. The largest steps were release and shell checks (median 585 s), coordbench (252 s), workspace tests (181 s), property tests and models (112 s) and bench scenarios (103 s). A loaded machine is slower (#3104).
 
@@ -182,6 +182,11 @@ To run the gate automatically before every push, opt in with
 
 ### Measuring the gate and CI (#3105)
 
+**What a skip could have let through.** `proto/scripts/ci-replay` applies the current `gate-scope` rules to the last 100
+merged pull requests and prints how many would skip each part, the red runs on `main` by job, and every push to `main`
+whose pull request would have skipped the job that failed (read only, REST calls). A red nightly run names no suite, so it
+is listed with that week's skipping pull requests for a person to read (#3114).
+
 `GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104). `GATE_CHECK_TIMES=<file>` appends one tab separated line per release and shell check (step 11 and the checks of the later steps that run through the watchdog): the seconds, the exit status, the load and the command, so the largest block of the gate can be read check by check (#3105, #3125). The eight largest independent script tests of that step run two at a time, in four pairs, each through the same watchdog; everything else stays serial, so at most two checks run at once (#3125).
 
 CI numbers come from the REST API only (never GraphQL). Wall time of the `CI` workflow on pull requests (median and 90th percentile, in seconds, over the last 100 completed runs):
@@ -194,6 +199,54 @@ Seconds per job of one run (take the run id from the pull request's checks page 
 
 ```sh
 gh api "repos/hslee16/klatch/actions/runs/RUN_ID/jobs?per_page=100" --jq '.jobs[]|[.name,((.completed_at|fromdate)-(.started_at|fromdate))]|@tsv'
+```
+
+The 20 slowest tests of each CI shard of one run (nextest prints a time on every test line; an older `gh` has no `--allow-escape-sequences`, drop the flag there):
+
+```sh
+for job in $(gh api "repos/hslee16/klatch/actions/runs/RUN_ID/jobs?per_page=100" --jq '.jobs[]|select(.name|startswith("shard"))|.id'); do
+  echo "job $job"; gh api --allow-escape-sequences "repos/hslee16/klatch/actions/jobs/$job/logs" |
+    sed -E $'s/\x1b\\[[0-9;]*m//g' | sed -En 's/.* (PASS|SLOW|FAIL) \[ *([0-9.]+)s\] *\([ 0-9\/]+\) (.*)/\2 \3/p' | sort -rn | head -20
+done
+```
+
+Seconds per job over the last 30 pull request runs of `CI` (median and 90th percentile), the wait before the run's first job started, and which job finished last how often:
+
+```sh
+for r in $(gh api 'repos/hslee16/klatch/actions/runs?per_page=100&event=pull_request&status=completed' --jq '[.workflow_runs[]|select(.name=="CI")][:30][]|"\(.id),\(.run_started_at)"'); do
+  gh api "repos/hslee16/klatch/actions/runs/${r%,*}/jobs?per_page=100" | jq -c --arg t "${r#*,}" '[.jobs[]|select(.conclusion=="success" or .conclusion=="failure")]|{queue:(([.[].started_at]|min|fromdate)-($t|fromdate)),last:(max_by(.completed_at).name),jobs:[.[]|{name,s:((.completed_at|fromdate)-(.started_at|fromdate))}]}'
+done | jq -s 'def q(p): sort|.[length*p|floor]; {queue:{median:([.[].queue]|q(0.5)),p90:([.[].queue]|q(0.9))},last:(group_by(.last)|map({(.[0].last):length})|add),jobs:([.[].jobs[]]|group_by(.name)|map({(.[0].name):{median:([.[].s]|q(0.5)),p90:([.[].s]|q(0.9))}})|add)}'
+```
+
+Red pull request runs of `CI` among the last 100, and the runs that passed only on a rerun (the same commit, so not the change's fault):
+
+```sh
+gh api 'repos/hslee16/klatch/actions/runs?per_page=100&event=pull_request&status=completed' --jq '[.workflow_runs[]|select(.name=="CI" and (.conclusion=="success" or .conclusion=="failure"))]|{runs:length,red:([.[]|select(.conclusion=="failure")]|length),passed_on_rerun:([.[]|select(.conclusion=="success" and .run_attempt>1)]|length)}'
+```
+
+Wall time of the `CodeQL` workflow (median and 90th percentile, seconds):
+
+```sh
+gh api 'repos/hslee16/klatch/actions/runs?per_page=100&status=completed' --jq '[.workflow_runs[]|select(.name=="CodeQL")|((.updated_at|fromdate)-(.run_started_at|fromdate))]|sort|{n:length,median:.[length/2|floor],p90:.[length*0.9|floor]}'
+```
+
+Minutes from first commit to PR open, and from PR open to merge, over the last 50 merged PRs:
+
+```sh
+gh api 'repos/hslee16/klatch/pulls?state=closed&per_page=100' --jq '[.[]|select(.merged_at)][:50][]|"\(.number) \(.created_at) \(.merged_at)"' |
+while read -r n opened merged; do
+  first=$(gh api "repos/hslee16/klatch/pulls/$n/commits?per_page=100" --jq '[.[].commit.author.date]|min')
+  jq -n --arg f "$first" --arg o "$opened" --arg m "$merged" '{to_open:((($o|fromdate)-($f|fromdate))/60),to_merge:((($m|fromdate)-($o|fromdate))/60)}'
+done | jq -s 'def q(k;p): [.[][k]]|sort|.[length*p|floor]|.*10|round/10; {n:length,to_open:{median:q("to_open";0.5),p90:q("to_open";0.9)},to_merge:{median:q("to_merge";0.5),p90:q("to_merge";0.9)}}'
+```
+
+Local gate time per step is the `GATE_TIMES` record above. Counts of tests (Rust test functions, Python tests, TypeScript tests, shell test scripts):
+
+```sh
+git grep -hE '#\[((tokio|hegel)::)?test[](]' -- 'proto/*.rs' | wc -l
+git grep -hE '^[[:space:]]*(async )?def test_' -- '*.py' | wc -l
+git grep -hE '^[[:space:]]*(it|test)\(' -- '*.ts' '*.mjs' '*.js' | wc -l
+git ls-files '*test-*.sh' | wc -l
 ```
 
 ### Keeping the machine usable (#2629)
@@ -325,12 +378,27 @@ tests, and a deleted test can be the only thing that catches a change. Follow th
 3. In the pull request, give each removed test its class and the reason: group 1, clearly tautological; group 2, the
    owner decided it in a linked comment; group 3, never removed. A test tied to an incident (an issue number in its name,
    comment or temporary directory name) is group 3 unless the incident is gone.
-4. For a test of code in the module groups of `proto/scripts/mutants`, mutation comparison is evidence: run the module's
-   mutants with the test and without it and compare the missed lists (cargo-mutants records only the first failing test,
-   so one run cannot show that a test catches nothing). Changing the pinned value or code by hand and seeing another test
-   fail is the cheaper check for a single assertion. Whether the full comparison is required is not decided (#3111).
+4. For a test of code in the module groups of `proto/scripts/mutants`, a mutation comparison is **required** before the
+   removal (owner decision, #3111): run the module's mutants with the test and without it, compare the missed lists, and
+   give the result in the pull request (cargo-mutants records only the first failing test, so one run cannot show that a
+   test catches nothing, and changing one value by hand does not replace the comparison). For other tests, the reading
+   and the name search of step 2 are the evidence.
 5. After: the gate is green, and the pull request states the tests removed, the tests remaining and the wall time of the
    affected test binaries before and after.
+
+A mutant can make a test allocate without end. `proto/scripts/mutants` therefore runs every test binary under
+`proto/scripts/mem-guard`, which kills a process of its run that holds more than `MUTANTS_MAX_MEM_MB` (default 4096;
+#3457). A `cargo mutants` run by hand, outside the script, needs the guard too:
+`CARGO_TARGET_<HOST>_RUNNER="$PWD/proto/scripts/mem-guard" cargo mutants ...` (the host triple in capitals).
+
+To mutate only what changed since a commit (#3464): `proto/scripts/mutants --since origin/main MODULE`, or on Actions
+`-f since=SHA` (or `origin/BRANCH`). It does not replace a full run: a change can leave other code less tested, and a
+change to tests alone mutates nothing. An Actions module run is split into 4 jobs at once by default.
+
+A mutation run, local or on Actions with `module`, goes in two stages (`proto/scripts/mutants-two-stage`, #3464): every
+mutant runs against the tests named after the module's files (`proto/scripts/mutants --filters MODULE`), and only the
+missed and timed out ones run again against every test the run builds. `missed.txt` and the counts are those of one full
+run; `log/` holds the second stage only.
 
 ## CodeScene components (code health, #1441)
 

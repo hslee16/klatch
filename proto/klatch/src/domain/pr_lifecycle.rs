@@ -194,6 +194,7 @@ pub fn claimed_words(claims: &[Claim], words: &[Message]) -> Vec<Message> {
             kind: None,
             payload: None,
             advisory: false,
+            directive: false,
             scope: None,
             refs: Vec::new(),
         });
@@ -255,6 +256,7 @@ mod tests {
             kind: None,
             payload: None,
             advisory: false,
+            directive: false,
             scope: None,
             refs: Vec::new(),
         }

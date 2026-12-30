@@ -1,1 +1,0 @@
-- INTEGRATION.md documents how a holder hands on part of a long claim (claim the kept part, release the wider one, ask), and a test runs the documented commands (#3051).

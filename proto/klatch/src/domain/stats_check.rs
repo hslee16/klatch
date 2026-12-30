@@ -50,6 +50,8 @@ rules! {
     straggler_factor = 3;
     /// Status lines as a percentage of a room's messages.
     status_share_pct = 50;
+    /// The member-seconds members holding nothing have waited while a part is held, summed.
+    idle_member_secs = 900;
 }
 
 /// Shares of fewer messages than this say nothing.
@@ -98,6 +100,8 @@ pub struct CheckRoom<'a> {
     pub history: &'a [Message],
     pub messages: i64,
     pub status_messages: i64,
+    /// The room's cap on open PRs, when it has one.
+    pub pr_cap: Option<i64>,
 }
 
 /// The findings of one room, rule by rule in a fixed order.
@@ -114,7 +118,9 @@ pub fn check_room(r: &CheckRoom, rules: &CheckRules, now: i64) -> Vec<String> {
     look.unanswered_asks(&mut out);
     look.unanswered_mentions(&mut out);
     look.stale_claims(&mut out);
+    look.over_pr_cap(&mut out);
     look.goal_parts(&open_goals, &mut out);
+    look.idle_members(&open_goals, &mut out);
     look.status_share(&mut out);
     out
 }
@@ -210,22 +216,15 @@ impl Look<'_> {
         }
     }
 
-    /// `who` is named in `m`, is another member still working, and has posted nothing since.
+    /// `who` is still working and owes `m` a word ([`open_mention`]).
     fn owes_a_word(&self, who: &MemberInfo, m: &Message) -> bool {
-        let followed = self
-            .r
-            .history
-            .iter()
-            .any(|x| x.seq > m.seq && x.sender == who.name);
-        who.name != m.sender && !said_done(who) && !followed && mentions(&m.body, &who.name)
+        !said_done(who) && open_mention(self.r.history, m, &who.name)
     }
 
     fn unanswered_mentions(&self, out: &mut Vec<String>) {
         for m in self.r.history {
             let secs = self.age(m.ts);
-            // asks have their own rule, and an answer word needs no reply
-            let exempt = is_ask(&m.body) || helper_word_target(&m.body).is_some();
-            if secs < self.rules.unanswered_secs || exempt {
+            if secs < self.rules.unanswered_secs {
                 continue;
             }
             for who in self.r.members.iter().filter(|who| self.owes_a_word(who, m)) {
@@ -249,6 +248,76 @@ impl Look<'_> {
                 self.r.room,
                 c.owner,
                 claim_name(&c.path)
+            ));
+        }
+    }
+
+    /// Live `pr:` claims above the room's cap, counted as the cap counts them: a cap lowered under them.
+    fn over_pr_cap(&self, out: &mut Vec<String>) {
+        let Some(cap) = self.r.pr_cap else {
+            return;
+        };
+        let held: BTreeSet<&str> = self
+            .r
+            .claims
+            .iter()
+            .map(|c| c.path.as_str())
+            .filter(|p| p.starts_with("pr:"))
+            .collect();
+        let open = i64::try_from(held.len()).unwrap_or(i64::MAX);
+        if open > cap {
+            out.push(format!("pr_cap room={} open={open} cap={cap}", self.r.room));
+        }
+    }
+
+    /// While a part is held: what the members that took part and hold nothing have waited, summed. Each counts from its
+    /// last message, and from no earlier than the oldest held part could start. The goal's poster is left out.
+    fn idle_members(&self, open_goals: &[&Goal], out: &mut Vec<String>) {
+        let mut holders = BTreeSet::new();
+        let mut held_for = 0;
+        for g in open_goals {
+            let times = self.r.goal_times.iter().find(|t| t.seq == g.seq);
+            for p in &g.parts {
+                let PartState::Held(holder) = &p.state else {
+                    continue;
+                };
+                holders.insert(holder.as_str());
+                if let Some(t) = times.and_then(|t| t.parts.iter().find(|x| x.seq == p.seq)) {
+                    held_for = held_for.max(self.age(start_of(t.after, t.posted, times)));
+                }
+            }
+        }
+        let Some(since) = open_goals.iter().map(|g| g.seq).min() else {
+            return;
+        };
+        let posted_a_goal = |name: &str| {
+            let mut log = self.r.history.iter();
+            log.any(|x| x.sender == name && open_goals.iter().any(|g| g.seq == x.seq))
+        };
+        let (mut members, mut member_secs) = (0, 0i64);
+        for m in self.r.members {
+            let holds = holders.contains(m.name.as_str())
+                || self.r.claims.iter().any(|c| c.owner == m.name);
+            let said = self
+                .r
+                .history
+                .iter()
+                .filter(|x| x.seq >= since && x.sender == m.name)
+                .map(|x| x.ts)
+                .max();
+            let Some(said) = said else {
+                continue;
+            };
+            if holds || held_for == 0 || self.away(m) || posted_a_goal(&m.name) {
+                continue;
+            }
+            members += 1;
+            member_secs = member_secs.saturating_add(self.age(said).min(held_for));
+        }
+        if members > 0 && member_secs >= self.rules.idle_member_secs {
+            out.push(format!(
+                "idle_members room={} members={members} member_secs={member_secs}",
+                self.r.room
             ));
         }
     }
@@ -356,3 +425,13 @@ fn start_of(after: Option<i64>, posted: i64, times: Option<&GoalTimes>) -> i64 {
 
 #[cfg(test)]
 mod tests;
+
+/// `name` is named in `m`, which another member posted, and `name` has posted nothing in `history` since. An ask and an
+/// answer word are not mentions here: an ask has its own count, and an answer needs no reply.
+pub(super) fn open_mention(history: &[Message], m: &Message, name: &str) -> bool {
+    m.sender != name
+        && !is_ask(&m.body)
+        && helper_word_target(&m.body).is_none()
+        && mentions(&m.body, name)
+        && !history.iter().any(|x| x.seq > m.seq && x.sender == name)
+}

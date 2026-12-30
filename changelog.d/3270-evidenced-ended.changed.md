@@ -1,1 +1,0 @@
-- `who` and the board show `evidenced` only while the member's session is not known to have ended: not after its `SessionEnd` status, and not where `who --probe` finds the process gone (#3270).

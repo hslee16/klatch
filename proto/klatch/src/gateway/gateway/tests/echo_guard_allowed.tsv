@@ -134,7 +134,7 @@ router.rs	pass	"create room {}"	route.room	the room planned for a topic by topic
 router.rs	pass	"invite {m} to {}"	m	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
 router.rs	pass	"invite {m} to {}"	route.room	the room planned for a topic by topic_room: topic- and a slug of dashes and plain characters, checked by valid_name; printed on the operator's own terminal
 member/scope.rs	ensure_member_scope	"bad scope {d:?}: 1 to 80 characters of letters, digits and . : _ - /"	d	the scope the caller itself declared (--scope), returned to that caller debug-quoted (escapes control characters); nothing is posted
-member/identity.rs	identify	"klatch: {n}"	n	the identity notice: a fixed sentence saying how to give the session a name (no running session, stale record)
+member/identity.rs	say	"klatch: {n}"	n	the identity notice: a fixed sentence saying how to give the session a name (no running session, stale record)
 member/identity.rs	identify_by_credential	"<expression>"	e.into()	the gateway's credential refusal converted to anyhow: its text is the guard's own (a fixed refusal)
 member/identity.rs	identify_by_credential	"this process holds a credential for {}, so it cannot act as another member"	bundle.member	the member name of the process's own credential bundle (validated by klatch_valid_member when the bundle is read), told to that process
 member/identity.rs	identify_by_ssh_key	"refused (rule ssh-key-unmapped): the ssh key {label} is not mapped to a member; the human maps it at a terminal with `klatch admin ssh-key {label} <member>`"	label	a label name of a sealed label (checked by the label name rules when it was sealed) or the one the operator typed to `klatch admin recover --label`; shown on the operator's own terminal
@@ -178,8 +178,9 @@ client.rs	fmt	"{}: {}"	e.message	the code and message of the gateway's own error
 init_codex.rs	refuse_claude_only	"{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
 init_codex.rs	run	"{}: {e}; nothing was written"	e	the error of merging the Codex hooks (fixed sentences about the hooks.json it expects) after shown_path of the file, on the operator's own terminal
 init_pi_omp.rs	destination	"init --harness {} --yes asks nothing, so it needs --scope user or --extension-dir DIR"	harness.word()	a fixed word from the harness enum (pi or omp), never typed text
+init_pi_omp.rs	check_version	"{why}; nothing was written (--force installs it anyway)"	why	a fixed harness name, three parsed numbers and a fixed list of tested versions, never typed text
 init_pi_omp.rs	run	"{flag} is for Claude Code's settings; with --harness klatch writes only the extension file"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
-init_pi_omp.rs	run	"{}: {e}; nothing was written"	e	the operating system error of reading the extension file, after shown_path of it, on the operator's own terminal
+init_pi_omp.rs	read_existing	"{}: {e}; nothing was written"	e	the operating system error of reading the extension file, after shown_path of it, on the operator's own terminal
 domain/pre_edit.rs		"<shadows shown>"	shown	pre_edit::shown is its own cut-and-escape of a path for the pre-edit line (plain alphabet, a cut mark), not a pass-through, and the base of clip: its output is safe text
 domain/router.rs	parse	"a rule is prefix=member, not {text}"	text	the rule text of the operator's own `--rule` argument of klatch router, shown back on their own terminal
 domain/ask_refs.rs	check_kind_value	"ref {n}: a {} ref is {want}"	n	a ref number or a count or a byte total, a number

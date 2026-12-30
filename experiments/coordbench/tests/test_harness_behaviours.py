@@ -19,7 +19,7 @@ def toy(broken=None):
         requests = [{"turn": 0, "system": "base " + mark, "messages": [{"role": "user", "content": "go"}]},
                     {"turn": 1, "system": "base " + mark, "messages": [{"role": "tool", "content": "ok"}]}]
         calls = [] if s.klatch_down or not (s.member or broken == "not_inert") else [
-            "join team", "hook --no-join --checkpoint --event SessionEnd"]
+            "join team", "session end --checkpoint"]
         if broken == "kept":
             calls = calls[:1]
         if s.mail and broken != "lost":

@@ -9,6 +9,7 @@ use crate::init::{self, Io, Options, Places, Switch};
 use anyhow::{Context, bail};
 use klatch::domain::shown_path;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The extension this binary carries (one file for both harnesses).
 const EXTENSION: &str = include_str!("../assets/pi-omp/klatch.ts");
@@ -19,6 +20,11 @@ const MARKER: &str = "// klatch extension for Pi and omp";
 /// The one line of the extension that says whether claim enforcement is on without `KLATCH_ENFORCE` (#3194).
 const ENFORCE_OFF: &str = "const ENFORCE_BY_DEFAULT = false;";
 const ENFORCE_ON: &str = "const ENFORCE_BY_DEFAULT = true;";
+
+/// The start of the line of the installed copy that says how many directories the install made above it.
+const MADE: &str = "// klatch init made this many of the directories above this file: ";
+/// A bound on what that line can ask `--uninstall` to remove; only empty directories ever go.
+const MADE_MAX: usize = 8;
 
 /// The same for activity events (#3080), chosen with `--machine-status`.
 const ACTIVITY_OFF: &str = "const ACTIVITY_BY_DEFAULT = false;";
@@ -53,6 +59,14 @@ impl Harness {
         }
     }
 
+    /// Whether an `x.y.z` is one of the versions the extension was tested on.
+    fn is_tested(self, v: (u32, u32, u32)) -> bool {
+        match self {
+            Harness::Pi => (v.0, v.1) == (1, 10),
+            Harness::Omp => v == (19, 7, 0),
+        }
+    }
+
     /// The versions the extension was tested on (#3077); a harness outside them is not promised.
     fn tested_on(self) -> &'static str {
         match self {
@@ -60,6 +74,65 @@ impl Harness {
             Harness::Omp => "omp 19.7.0",
         }
     }
+}
+
+/// The first `x.y.z` in a `--version` answer (`1.10.0`, `omp/19.7.0`); `None` when it says no version.
+fn version_in(text: &str) -> Option<(u32, u32, u32)> {
+    text.split_whitespace().find_map(|word| {
+        let word = word.rsplit('/').next()?.trim_start_matches('v');
+        let mut parts = word.split('.');
+        let v = (
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        );
+        parts.next().is_none().then_some(v)
+    })
+}
+
+/// Stop before anything is written when the harness on `PATH` is a version the extension was not tested on, unless
+/// `--force`. No harness on `PATH`, or an answer that is no version, goes on: the launcher may run another one.
+fn check_version(harness: Harness, force: bool, io: &mut Io) -> anyhow::Result<()> {
+    let Some(v) = crate::init::claude_version::asked(match harness {
+        Harness::Pi => Command::new("pi"),
+        Harness::Omp => Command::new("omp"),
+    })
+    .and_then(|t| version_in(&t)) else {
+        return Ok(());
+    };
+    if harness.is_tested(v) {
+        return Ok(());
+    }
+    let why = format!(
+        "the {} on PATH is {}.{}.{}, and the extension was tested on {}",
+        harness.word(),
+        v.0,
+        v.1,
+        v.2,
+        harness.tested_on()
+    );
+    if !force {
+        bail!("{why}; nothing was written (--force installs it anyway)");
+    }
+    writeln!(io.out, "warning: {why}; installing because of --force")?;
+    Ok(())
+}
+
+/// How many of the directories above `path` do not exist yet.
+fn missing_above(path: &Path) -> usize {
+    path.ancestors()
+        .skip(1)
+        .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
+        .count()
+        .min(MADE_MAX)
+}
+
+/// The count an installed copy records, zero for one from before it was recorded.
+fn made_by(text: &str) -> usize {
+    text.lines()
+        .find_map(|line| line.strip_prefix(MADE)?.parse().ok())
+        .unwrap_or(0)
+        .min(MADE_MAX)
 }
 
 /// Whether a file is a copy klatch wrote (this one or an older release's).
@@ -156,11 +229,7 @@ pub fn run(
         );
     }
     let (path, by_path) = destination(harness, options, io, places)?;
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => bail!("{}: {e}; nothing was written", shown_path(&path)),
-    };
+    let existing = read_existing(&path)?;
     if options.uninstall {
         return uninstall(&path, existing, options, io);
     }
@@ -170,26 +239,13 @@ pub fn run(
             shown_path(&path)
         );
     }
-    let enforce = enforcement(options, existing.as_deref(), io)?;
-    let mut wanted = EXTENSION.to_string();
-    if enforce {
-        wanted = wanted.replacen(ENFORCE_OFF, ENFORCE_ON, 1);
-    }
-    // no question: it is off unless the flag, now or at an earlier install, asked for it
-    let activity = match options.machine_status {
-        Switch::On => true,
-        Switch::Off => false,
-        Switch::Keep => existing
-            .as_deref()
-            .is_some_and(|text| text.lines().any(|line| line == ACTIVITY_ON)),
-    };
-    if activity {
-        wanted = wanted.replacen(ACTIVITY_OFF, ACTIVITY_ON, 1);
-    }
+    let (wanted, chosen) = wanted(&path, existing.as_deref(), options, io)?;
+    let installed = Installed { by_path, ..chosen };
     if existing.as_deref() == Some(wanted.as_str()) {
         writeln!(io.out, "already installed: {}", shown_path(&path))?;
-        return after(harness, &path, by_path, (enforce, activity), io);
+        return after(harness, &path, installed, io);
     }
+    check_version(harness, options.force, io)?;
     let what = if existing.is_some() {
         "Replace klatch's copy of the extension at"
     } else {
@@ -206,15 +262,68 @@ pub fn run(
     }
     init::write_whole(&path, &wanted)?;
     writeln!(io.out, "wrote {}", shown_path(&path))?;
-    after(harness, &path, by_path, (enforce, activity), io)
+    after(harness, &path, installed, io)
+}
+
+/// The text of the file at `path`, or none when there is no file.
+fn read_existing(path: &Path) -> anyhow::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => bail!("{}: {e}; nothing was written", shown_path(path)),
+    }
+}
+
+/// How the copy was installed, as the words after an install say it.
+#[derive(Clone, Copy)]
+struct Installed {
+    by_path: bool,
+    enforce: bool,
+    activity: bool,
+}
+
+/// The copy to write at `path` and the choices in it (`by_path` is the caller's to set).
+fn wanted(
+    path: &Path,
+    existing: Option<&str>,
+    options: &Options,
+    io: &mut Io,
+) -> anyhow::Result<(String, Installed)> {
+    let enforce = enforcement(options, existing, io)?;
+    let mut wanted = EXTENSION.to_string();
+    if enforce {
+        wanted = wanted.replacen(ENFORCE_OFF, ENFORCE_ON, 1);
+    }
+    // no question: it is off unless the flag, now or at an earlier install, asked for it
+    let activity = match options.machine_status {
+        Switch::On => true,
+        Switch::Off => false,
+        Switch::Keep => existing.is_some_and(|text| text.lines().any(|line| line == ACTIVITY_ON)),
+    };
+    if activity {
+        wanted = wanted.replacen(ACTIVITY_OFF, ACTIVITY_ON, 1);
+    }
+    let made = existing.map_or_else(|| missing_above(path), made_by);
+    if made > 0 {
+        wanted = format!("{wanted}{MADE}{made}\n");
+    }
+    let chosen = Installed {
+        by_path: false,
+        enforce,
+        activity,
+    };
+    Ok((wanted, chosen))
 }
 
 /// What to do next, said after an install: how it is loaded, what it needs, what it has not been tested on.
 fn after(
     harness: Harness,
     path: &Path,
-    by_path: bool,
-    (enforce, activity): (bool, bool),
+    Installed {
+        by_path,
+        enforce,
+        activity,
+    }: Installed,
     io: &mut Io,
 ) -> anyhow::Result<()> {
     if by_path {
@@ -238,6 +347,11 @@ fn after(
         io.out,
         "Tested on {}. {} is not verified until a person has run it live; klatch never installs this into a project.",
         harness.tested_on(),
+        harness.word()
+    )?;
+    writeln!(
+        io.out,
+        "Text klatch gives {} is sent to its model provider and saved in plaintext in its session file: do not use it with sealed rooms (SECURITY.md).",
         harness.word()
     )?;
     let state = if enforce {
@@ -264,23 +378,34 @@ fn uninstall(
     options: &Options,
     io: &mut Io,
 ) -> anyhow::Result<()> {
-    match existing {
-        Some(text) if is_klatchs(&text) => {
-            let question = format!("Remove {}?", shown_path(path));
-            if !options.yes && !io.ask(&question, true)? {
-                writeln!(io.out, "nothing removed")?;
-                return Ok(());
-            }
-            std::fs::remove_file(path)
-                .with_context(|| format!("cannot remove {}", shown_path(path)))?;
-            writeln!(io.out, "removed {}", shown_path(path))?;
-        }
-        Some(_) => writeln!(
+    let Some(text) = existing else {
+        writeln!(io.out, "no klatch extension at {}", shown_path(path))?;
+        return Ok(());
+    };
+    if !is_klatchs(&text) {
+        writeln!(
             io.out,
             "{} was not written by klatch; left alone",
             shown_path(path)
-        )?,
-        None => writeln!(io.out, "no klatch extension at {}", shown_path(path))?,
+        )?;
+        return Ok(());
     }
+    let question = format!("Remove {}?", shown_path(path));
+    if !options.yes && !io.ask(&question, true)? {
+        writeln!(io.out, "nothing removed")?;
+        return Ok(());
+    }
+    std::fs::remove_file(path).with_context(|| format!("cannot remove {}", shown_path(path)))?;
+    writeln!(io.out, "removed {}", shown_path(path))?;
+    remove_made(path, made_by(&text));
     Ok(())
+}
+
+/// The directories the install made above `path`, as long as nothing else has been put in them.
+fn remove_made(path: &Path, made: usize) {
+    for dir in path.ancestors().skip(1).take(made) {
+        if std::fs::remove_dir(dir).is_err() {
+            break;
+        }
+    }
 }

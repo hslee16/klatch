@@ -3,8 +3,10 @@ name: Linux mutants
 # cargo-mutants on an ubuntu runner, started by hand. Two uses:
 #   gh workflow run linux-mutants.yml -f module=domain-security -f shards=8 -f max_parallel=2
 # runs a module of proto/scripts/mutants (the security modules; #2293, owner decision 2026-12-27), split into shards of
-# one job each, against the library's unit tests with nextest. Its numbers are Linux numbers: label them so. A survivor
-# of the library tests may be caught by an integration test, so run it again on the whole suite before writing a test.
+# one job each, against the unit tests (the library's, and the binary's when the module has its files) with nextest. Its numbers are Linux numbers: label them so. A survivor
+# of the unit tests may be caught by an integration test, so run it again on the whole suite before writing a test.
+# `-f only=N` runs one shard of the module alone, and the live log names each mutant as it starts (#3444): a runner that is
+# lost takes its log with it, so watch the job while it runs.
 # Without `module` it does what it was made for:
 # cargo-mutants on keys::linux (proto/klatch/src/keys/linux.rs) on Linux (#1602 item 2; follows #723). That file is not
 # compiled on macOS, so its mutation survivors cannot be found on a developer laptop. Run by hand; it is not on pull
@@ -39,14 +41,22 @@ on:
         description: 'A module of proto/scripts/mutants (gateway-policy, gateway-claims, store-claims, domain-security, ...); file and tests are then ignored'
         type: string
         default: ''
-      shards:
-        description: 'With module: split its mutants into this many jobs (1 to 20; about 100 mutants a job)'
+      since:
+        description: 'Only mutants of code changed since this commit (a sha or origin/BRANCH) left the branch; empty mutates everything'
         type: string
-        default: '1'
+        default: ''
+      shards:
+        description: 'With module: split its mutants into this many jobs (1 to 20)'
+        type: string
+        default: '4'
+      only:
+        description: 'With module: run only this shard (0 to shards - 1), e.g. to repeat one that lost its runner'
+        type: string
+        default: ''
       max_parallel:
         description: 'With module: jobs of this run at one time (1 to 4), so pull request checks keep their runners'
         type: string
-        default: '2'
+        default: '4'
 
 permissions:
   contents: read
@@ -68,12 +78,19 @@ jobs:
           MODULE: ${{ inputs.module }}
           SHARDS: ${{ inputs.shards }}
           PARALLEL: ${{ inputs.max_parallel }}
+          ONLY: ${{ inputs.only }}
         run: |
           case "$SHARDS" in [1-9] | 1[0-9] | 20) ;; *) echo "shards must be 1 to 20, got: $SHARDS" >&2; exit 2 ;; esac
           case "$PARALLEL" in [1-4]) ;; *) echo "max_parallel must be 1 to 4, got: $PARALLEL" >&2; exit 2 ;; esac
           [ -n "$MODULE" ] || SHARDS=1
+          list="$(seq 0 $((SHARDS - 1)) | jq -cs .)"
+          if [ -n "$ONLY" ]; then
+            case "$ONLY" in [0-9] | 1[0-9]) ;; *) echo "only must be a shard number, got: $ONLY" >&2; exit 2 ;; esac
+            [ "$ONLY" -lt "$SHARDS" ] || { echo "only must be below shards ($SHARDS), got: $ONLY" >&2; exit 2; }
+            list="[$ONLY]"
+          fi
           {
-            echo "shard=$(seq 0 $((SHARDS - 1)) | jq -cs .)"
+            echo "shard=$list"
             echo "shards=$SHARDS"
             echo "parallel=$PARALLEL"
           } >> "$GITHUB_OUTPUT"
@@ -81,6 +98,10 @@ jobs:
   mutants:
     needs: plan
     runs-on: ubuntu-22.04
+    # set for the whole job, before the cache action: it keys on them and restores a build made the same way (#3464)
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
@@ -93,6 +114,9 @@ jobs:
         working-directory: proto/klatch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # the whole history only when a diff against an earlier commit is asked for
+          fetch-depth: ${{ inputs.since == '' && 1 || 0 }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -125,7 +149,9 @@ jobs:
         env:
           FILE: ${{ inputs.file }}
           MODULE: ${{ inputs.module }}
+          SINCE: ${{ inputs.since }}
         run: |
+          case "$SINCE" in -* | *[!A-Za-z0-9_./~^-]*) echo "since must be a commit or branch name, got: $SINCE" >&2; exit 2 ;; esac
           # one glob a line: the module's files, or the file input
           if [ -n "$MODULE" ]; then
             ../scripts/mutants --globs "$MODULE" > "$RUNNER_TEMP/globs.txt"
@@ -135,11 +161,21 @@ jobs:
           fi
           files=()
           while IFS= read -r g; do files+=(--file "$g"); done < "$RUNNER_TEMP/globs.txt"
-          cargo mutants --list --config .cargo/mutants.toml "${files[@]}" > "$RUNNER_TEMP/list.txt"
+          if [ -n "$SINCE" ]; then
+            ../scripts/mutants --diff "$SINCE" > "$RUNNER_TEMP/since.diff"
+            : > "$RUNNER_TEMP/list.txt"
+            if [ -s "$RUNNER_TEMP/since.diff" ]; then
+              cargo mutants --list --config .cargo/mutants.toml "${files[@]}" --in-diff "$RUNNER_TEMP/since.diff" > "$RUNNER_TEMP/list.txt"
+            fi
+          else
+            cargo mutants --list --config .cargo/mutants.toml "${files[@]}" > "$RUNNER_TEMP/list.txt"
+          fi
           n="$(wc -l < "$RUNNER_TEMP/list.txt" | tr -d ' ')"
           head -n 5 "$RUNNER_TEMP/list.txt"
           echo "listed mutants: $n"
-          if [ "$n" -eq 0 ]; then
+          if [ "$n" -eq 0 ] && [ -n "$SINCE" ]; then
+            echo "::notice::Nothing to mutate: no mutant of $FILE is in code changed since $SINCE."
+          elif [ "$n" -eq 0 ]; then
             echo "::error::No mutants were listed for file glob '$FILE'. cargo-mutants matches --file against paths relative to the workspace root (klatch/src/...), so the glob must start with **/ (for example **/src/keys/linux.rs). Failing instead of passing with nothing run." >&2
             exit 1
           fi
@@ -150,10 +186,16 @@ jobs:
           TESTS: ${{ inputs.tests }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ needs.plan.outputs.shards }}
+          SINCE: ${{ inputs.since }}
+          # each mutant rebuilds only what it changed (the toolchain and cache actions turn that off) (#3464)
+          CARGO_INCREMENTAL: '1'
           # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
           # refuses a long one (unix socket path limit, #778)
           KLATCH_KEY_DIR: ${{ runner.temp }}/keys
           TMPDIR: /tmp/klm
+          # a mutant can make a test allocate without end, which takes the runner with it (#3444); 2 GiB of data a test
+          # process (the build is not limited: cargo uses the runner only to run test binaries)
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'prlimit --data=2147483648 --'
         run: |
           mkdir -p "$KLATCH_KEY_DIR" "$TMPDIR"
           # exit 2 (survivors) and 3 (timeouts) are the result, not a failure; 1 is a usage error, 4 a baseline failure
@@ -162,10 +204,23 @@ jobs:
           # a mutant can make code write without end; a file size limit (1 GiB) makes it fail instead of filling the disk
           ulimit -f 1048576
           args=(--in-place --no-shuffle --config .cargo/mutants.toml "${files[@]}" -o "$RUNNER_TEMP/out")
+          if [ -n "$SINCE" ]; then
+            [ -s "$RUNNER_TEMP/list.txt" ] || { echo "nothing to mutate"; exit 0; }
+            args+=(--in-diff "$RUNNER_TEMP/since.diff")
+          fi
           rc=0
           if [ -n "$MODULE" ]; then
-            # the recipe of the macOS runs (#2293): library tests with nextest, one slice of the module per job
-            cargo mutants "${args[@]}" --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice --cargo-test-arg=--lib || rc=$?
+            # the recipe of the macOS runs (#2293): unit tests with nextest, one slice of the module per job. A module with
+            # files of the binary runs the binary's unit tests too (#3461); integration tests are not run either way
+            targets=()
+            while IFS= read -r t; do targets+=(--cargo-test-arg="$t"); done < <(../scripts/mutants --targets "$MODULE")
+            # the live log names each mutant as it starts (#3444)
+            # two stages (#3464): the module's own tests first, then only the survivors against every test
+            filters="$(../scripts/mutants --filters "$MODULE" | paste -sd, -)"
+            ../scripts/mutants-two-stage "$filters" "$RUNNER_TEMP/out" -- cargo mutants "${args[@]}" -L debug \
+              --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice "${targets[@]}" 2>&1 \
+              | ../scripts/mutants --names
+            rc=${PIPESTATUS[0]}
           else
             # --lib limits every cargo call to the library (the build too); the filter after -- goes to cargo test.
             # $TESTS is left unquoted on purpose (empty means no filter); the check step allows only A-Za-z0-9_: in it
@@ -181,6 +236,8 @@ jobs:
           MODULE: ${{ inputs.module }}
           SHARD: ${{ matrix.shard }}
         run: |
+          # a run killed in its second stage still reports what the first one caught (#3464)
+          ../scripts/mutants-two-stage --merge "$RUNNER_TEMP/out" || true
           out="$RUNNER_TEMP/out/mutants.out"
           {
             echo "### Linux mutants ${MODULE:-keys} shard $SHARD"

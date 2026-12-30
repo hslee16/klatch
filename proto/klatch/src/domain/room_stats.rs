@@ -48,6 +48,8 @@ pub struct RoomStats {
     pub never_posted: i64,
     /// Claims held now.
     pub claims_live: i64,
+    /// The room's cap on open PRs, when its owner set one (#3062).
+    pub pr_cap: Option<i64>,
     /// Asks each member opened, and asks each member gave an answer to (another's ask, counted once), most first.
     pub asks_opened_by: Vec<(String, i64)>,
     pub answers_given_by: Vec<(String, i64)>,
@@ -93,6 +95,7 @@ impl RoomStats {
             members: u.members.joined,
             never_posted: u.members.never_posted,
             claims_live: u.claims.live.iter().map(|(_, n)| n).sum(),
+            pr_cap: None,
             asks_opened_by: u.asks.opened_by.clone(),
             answers_given_by: u.asks.answered_by.clone(),
             mentions: u.mentions.made,

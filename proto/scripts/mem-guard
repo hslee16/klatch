@@ -1,0 +1,89 @@
+#!/usr/bin/env -S python3 -I
+"""mem-guard COMMAND...: run COMMAND and kill -9 it, or any process it started, that holds more than
+MUTANTS_MAX_MEM_MB of memory (default 4096). proto/scripts/mutants makes it cargo's runner for the test binaries: a
+mutant can make a test allocate without end, and macOS does not enforce `ulimit -d` (#3457). A kill ends with status
+137, so cargo-mutants counts the mutant as caught. It touches only its own descendants.
+
+By hand, for a `cargo mutants` outside the script (the host triple in capitals, `-` as `_`):
+  CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="$PWD/proto/scripts/mem-guard" cargo mutants ...
+"""
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import time
+
+
+def footprint(pid):
+    """Bytes held by pid, compressed and swapped memory included (resident size alone misses it); 0 if unknown."""
+    if sys.platform == "darwin":
+        buf = (ctypes.c_uint64 * 64)()  # struct rusage_info_v2: phys_footprint is the tenth 8 byte word
+        return buf[9] if LIBPROC.proc_pid_rusage(pid, 2, buf) == 0 else 0
+    try:
+        with open("/proc/%d/status" % pid) as f:
+            return 1024 * sum(int(line.split()[1]) for line in f if line.startswith(("VmRSS:", "VmSwap:")))
+    except OSError:
+        return 0
+
+
+LIBPROC = ctypes.CDLL("/usr/lib/libproc.dylib") if sys.platform == "darwin" else None
+
+
+def tree(root):
+    """root and its descendants."""
+    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
+    kids = {}
+    for line in out.split("\n"):
+        if line.strip():
+            pid, ppid = map(int, line.split())
+            kids.setdefault(ppid, []).append(pid)
+    found = [root]
+    for pid in found:
+        found.extend(kids.get(pid, []))
+    return found
+
+
+def kill(pid):
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def main():
+    text = os.environ.get("MUTANTS_MAX_MEM_MB", "4096")
+    if not text.isdigit() or int(text) == 0 or len(sys.argv) < 2:
+        sys.stderr.write("mem-guard: usage: [MUTANTS_MAX_MEM_MB=N] mem-guard COMMAND...\n")
+        return 2
+    limit = int(text) << 20
+    child = subprocess.Popen(sys.argv[1:], close_fds=False)
+
+    def stop(sig, _frame):
+        for pid in reversed(tree(child.pid)):
+            kill(pid)
+        sys.exit(128 + sig)
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, stop)
+    killed = False
+    while True:
+        try:
+            code = child.wait(timeout=0.2)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        for pid in tree(child.pid):
+            held = footprint(pid)
+            if held > limit:
+                kill(pid)
+                killed = True
+                sys.stderr.write("mem-guard: killed pid %d at %d MB (limit %s MB)\n" % (pid, held >> 20, text))
+                sys.stderr.flush()
+    if killed:
+        return 137
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

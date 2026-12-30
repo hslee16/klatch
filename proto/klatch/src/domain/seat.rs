@@ -106,6 +106,27 @@ pub const RULE_HELD: &str = "seat-held";
 /// The refusal of a claim on a credentialed seat by a caller without its credential.
 pub const RULE_CREDENTIAL: &str = "seat-credential";
 
+/// How many sessions may share one typed name as numbered seats (#3453).
+pub const SEAT_NUMBERS: usize = 8;
+
+/// The `n`th seat of `base`: `base` itself, then `base-2`, `base-3`, ... (#3453), cut to a member name's 40 characters.
+pub fn numbered_name(base: &str, n: usize) -> String {
+    if n <= 1 {
+        return base.to_string();
+    }
+    let suffix = format!("-{n}");
+    let stem: String = base
+        .chars()
+        .take(40usize.saturating_sub(suffix.len()))
+        .collect();
+    format!("{stem}{suffix}")
+}
+
+/// Whether `name` is one of the numbered seats of `base`.
+pub fn numbered_of(base: &str, name: &str) -> bool {
+    (1..=SEAT_NUMBERS).any(|n| numbered_name(base, n) == name)
+}
+
 /// The most characters of a session id.
 pub const SESSION_ID_MAX: usize = 128;
 
@@ -159,6 +180,18 @@ pub fn settle(seat: Option<&SeatRecord>, claim: &SeatClaim, now: i64) -> SeatOut
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_base_name_numbers_from_two_and_stays_a_member_name() {
+        assert_eq!(numbered_name("web", 1), "web");
+        assert_eq!(numbered_name("web", 2), "web-2");
+        let long = "a".repeat(40);
+        assert_eq!(numbered_name(&long, 8).len(), 40);
+        assert!(numbered_name(&long, 8).ends_with("-8"));
+        assert!(numbered_of("web", "web") && numbered_of("web", "web-8"));
+        assert!(!numbered_of("web", "web-9") && !numbered_of("web", "web-1"));
+        assert!(!numbered_of("web", "website"));
+    }
 
     fn seat(holder: &str, seen: i64, policy: &str) -> SeatRecord {
         SeatRecord {

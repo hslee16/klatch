@@ -17,6 +17,7 @@ fn source_message(id: &str, seq: i64) -> Message {
         kind: None,
         payload: None,
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }

@@ -13,8 +13,8 @@ const LIVE: &str =
     "EXISTS(SELECT 1 FROM claims c WHERE c.room=overlap_notes.room AND c.owner=overlap_notes.holder
      AND c.path=overlap_notes.path AND c.since=overlap_notes.since AND c.expires>?3)";
 
-/// Version 60 to 61: the holders' private overlap notes (#3062).
-pub(super) fn migrate_v60(conn: &Connection) -> Result<()> {
+/// Version 61 to 62: the holders' private overlap notes (#3062).
+pub(super) fn migrate_v61(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS overlap_notes(room TEXT NOT NULL, holder TEXT NOT NULL, claimer TEXT NOT NULL, path TEXT NOT NULL, since INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room, holder, claimer, path, since)) WITHOUT ROWID;",
     )

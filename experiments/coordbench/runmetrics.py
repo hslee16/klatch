@@ -104,6 +104,11 @@ class RunMetrics:
         m = storeexport.metrics(report)
         rec["metrics"]["claim_conflicts"] = m["claim_conflicts"]
         store.update(m)
+        # the path is computed for one room; the counts above stay those of all rooms (direct rooms included)
+        room_report, why = storeexport.export(tool, self.khome, self.kkeys, room=self.a.room)
+        if room_report is None:
+            self.notes.append(why)
+        store.update(storeexport.path_metrics(room_report or {}))
         if self.fx.spec.get("checker") == "crossed":
             self.crossed_detection(store, report)
         self.ask_cross_check(store, m)

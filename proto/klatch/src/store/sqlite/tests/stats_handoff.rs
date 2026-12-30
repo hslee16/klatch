@@ -41,6 +41,16 @@ fn a_room_report_shows_the_slow_member_on_the_path_and_no_message_text() {
     assert!(!text.contains("WORDS"), "{text}");
     // the report over every room has no one chain to show
     assert_eq!(s.usage_stats(&opts()).unwrap().handoff, None);
+    // the bench reads the one-room report as JSON (`klatch-bench store-stats --room R --json`)
+    let json = usage.to_json();
+    assert_eq!(
+        json["critical_path"],
+        serde_json::json!({"seconds": 500, "start": "lead", "links": [{"member": "slow", "seconds": 500}]})
+    );
+    assert_eq!(
+        s.usage_stats(&opts()).unwrap().to_json()["critical_path"],
+        serde_json::Value::Null
+    );
 }
 
 #[test]

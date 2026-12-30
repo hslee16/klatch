@@ -40,15 +40,26 @@ def flat():
     return " ".join(section().split())
 
 
-class FactoryConventions(unittest.TestCase):
-    def test_it_adds_no_wire_surface(self):
-        self.assertIn("no new wire surface", flat().lower())
+# the approved wording, one list per place it has to be; a reword edits this list
+WORDS = {
+    "section": (flat, [
+        r"(?i)no new wire surface", r"(?i)reference", r"(?i)not raw output|never raw output",
+        r"(?i)credential.*refused|refused.*credential", str(MAX_PAYLOAD),
+        r"`job\.closed`", r"`proof`", *("`%s`" % w for w in OUTCOMES),
+        r"(?i)tracker.*keeps the reason|tracker.*is where the reason survives", r"klatch run end",
+        r"`fp:", r"`ticket:", r"86400", r"anchor done", r"--shared", r"--member-scope",
+        r"(?i)never.twice.*outside klatch|outside klatch.*never.twice|permanent.*outside klatch",
+    ]),
+}
 
-    def test_it_names_both_kinds_and_every_outcome_word(self):
-        for kind in ("job.closed", "proof"):
-            self.assertIn("`%s`" % kind, section())
-        for word in OUTCOMES:
-            self.assertIn("`%s`" % word, section())
+
+class FactoryConventions(unittest.TestCase):
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
 
     def test_example_payloads_are_json_and_within_the_limit(self):
         blocks = re.findall(r"(?ms)^```json\n(.*?)^```", section())
@@ -59,28 +70,6 @@ class FactoryConventions(unittest.TestCase):
         text = " ".join(blocks)
         self.assertIn('"outcome"', text)
         self.assertIn('"ci"', text)
-
-    def test_the_payload_limit_is_stated(self):
-        self.assertIn(str(MAX_PAYLOAD), flat())
-
-    def test_references_not_raw_output_and_credentials_refused(self):
-        t = flat().lower()
-        self.assertRegex(t, r"reference")
-        self.assertRegex(t, r"not raw output|never raw output")
-        self.assertRegex(t, r"credential.*refused|refused.*credential")
-
-    def test_the_tracker_keeps_the_reason_after_run_end(self):
-        t = flat()
-        self.assertRegex(t, r"(?i)tracker.*keeps the reason|tracker.*is where the reason survives")
-        self.assertIn("klatch run end", t)
-
-    def test_claim_forms_lease_scope_and_release(self):
-        t = flat()
-        for needle in ("`fp:", "`ticket:", "86400", "anchor done", "--shared", "--member-scope"):
-            self.assertIn(needle, t, needle)
-
-    def test_permanent_memory_is_outside_klatch(self):
-        self.assertRegex(flat().lower(), r"never.twice.*outside klatch|outside klatch.*never.twice|permanent.*outside klatch")
 
     def test_cited_tests_exist(self):
         self.assertTrue(os.path.exists(TESTS))

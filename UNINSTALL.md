@@ -35,7 +35,7 @@ klatch init --harness omp --uninstall --extension-dir DIR   # DIR/klatch.ts, whe
 ```
 
 It asks, then removes only `klatch.ts` and only when klatch wrote it (the file starts with klatch's own first line); any
-other file in that directory, and a `klatch.ts` someone else wrote, is left alone. The directory is left in place.
+other file in that directory, and a `klatch.ts` someone else wrote, is left alone. The directories the install itself made are removed when nothing else is in them; others are left in place.
 
 ## Stop klatch-server, its daemon and its socket
 

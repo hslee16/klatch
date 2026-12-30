@@ -12,6 +12,7 @@ pub const TEST_ONLY_SPAWNERS: &[&str] = &[
     "src/harness/linux_real.rs",
     "src/harness/ps_snapshot/tests/orphan_tests.rs",
     "src/keys/linux/survivor_tests.rs",
+    "src/member/custody/guard_tests.rs",
     "src/member/custody/survivor_tests.rs",
     "src/member/identity/survivor_tests.rs",
     "src/store/encrypt/restore_crash_tests.rs",
@@ -65,6 +66,9 @@ pub const PROGRAM_FILES: &[(&str, &str, Scope)] = &[
     ("claude", "src/harness/capability.rs", Scope::Shipped),
     ("claude", "src/init/channel.rs", Scope::Shipped),
     ("claude", "src/init/claude_version.rs", Scope::Shipped),
+    // `init --harness` asks the harness on PATH for its version before it writes the extension (#3081)
+    ("pi", "src/init_pi_omp.rs", Scope::Shipped),
+    ("omp", "src/init_pi_omp.rs", Scope::Shipped),
     ("sh", "src/harness/process.rs", Scope::InTestItem),
     ("sh", "src/keys/linux.rs", Scope::InTestItem),
     ("sh", "src/proof/filelimit.rs", Scope::InTestItem),

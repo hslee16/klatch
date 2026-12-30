@@ -220,7 +220,7 @@ impl Guard for AllowAll {
 /// which an agent could otherwise lift for itself (#972), and which member an ssh key label is (#107).
 /// Keep this list in step with the `administer` calls that write those policies; the floors tests fail when a
 /// listed act stops being refused.
-const FLOOR_ACTIONS: [&str; 8] = [
+const FLOOR_ACTIONS: [&str; 9] = [
     "cap",
     "chain",
     "scrub-add",
@@ -229,6 +229,7 @@ const FLOOR_ACTIONS: [&str; 8] = [
     "room-clear",
     "member-rate-limit",
     "ssh-key",
+    "directive",
 ];
 
 /// Whether the admin act edits a floor.

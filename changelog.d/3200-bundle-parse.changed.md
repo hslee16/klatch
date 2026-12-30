@@ -1,1 +1,0 @@
-- The key bundle reader (keys/bundle.rs) is split into a format check, a line reader and a finish step; every bundle is accepted or refused exactly as before (#3200).

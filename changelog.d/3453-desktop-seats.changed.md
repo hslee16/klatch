@@ -1,0 +1,1 @@
+- Claude desktop app sessions are numbered and named like interactive terminal ones: two that share a name no longer take each other's seat (#3453). Headless agents and subagents are not.

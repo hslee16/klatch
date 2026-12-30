@@ -128,6 +128,8 @@ pub struct Client {
     next_id: u64,
     refusals: Vec<(String, String)>,
     pending: Vec<Message>,
+    /// The `addressed` lines of the last `post` or `dm` (#3252).
+    addressed: Vec<String>,
     /// The `seq` of the latest `caught_up` frame.
     caught_up: Option<u64>,
     /// Rooms subscribed whose `caught_up` has not arrived.
@@ -266,6 +268,7 @@ impl Client {
             next_id: 0,
             refusals: Vec::new(),
             pending: Vec::new(),
+            addressed: Vec::new(),
             caught_up: None,
             ended: std::collections::BTreeSet::new(),
             ended_replaying: HashSet::new(),
@@ -326,6 +329,7 @@ impl Client {
                 kind,
                 payload,
                 advisory,
+                directive,
                 scope,
                 refs,
                 ..
@@ -340,6 +344,7 @@ impl Client {
                 kind,
                 payload,
                 advisory,
+                directive,
                 scope,
                 refs,
             }),

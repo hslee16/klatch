@@ -1,4 +1,4 @@
-The holder of a path is told when another member wants it (#3062; schema 61; 2026-12-27).
+The holder of a path is told when another member wants it (#3062; schema 62; 2026-12-27).
 When another member's claim is refused, or an edit is warned, on a path someone holds, klatch keeps a note for the
 holder and its next hook turn carries one `overlap:` line naming the claimer and the path. Owner decision, 2026-12-27.
 

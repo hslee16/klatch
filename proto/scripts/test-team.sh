@@ -305,6 +305,14 @@ for t in b1 b2 b3 b4; do
 done
 if [ ! -s "$fake/klatch.log" ]; then ok "nothing is issued when a brief is bad"; else bad "issued: $(cat "$fake/klatch.log")"; fi
 
+# --- team or solo (#3064): a launch of several workers says so to the person launching, on stderr, once; one worker does not
+printf 'alpha | 590 | first\nbeta | 591 | second\n' > "$work/two"
+run_team start "$work/two" > "$work/out" 2> "$work/err"; waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+if [ "$(grep -c 'team or solo' "$work/err")" = 1 ] && grep -q 'independent parts or information spread across members; otherwise use one agent' "$work/err" && ! grep -q 'team or solo' "$work/out"; then ok "a launch of two workers warns once, on stderr, that one agent may be enough"; else bad "team or solo warning: $(cat "$work/err" "$work/out")"; fi
+printf 'alpha | 590 | first\n' > "$work/one"
+run_team start "$work/one" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"
+if ! grep -q 'team or solo' "$work/out"; then ok "a launch of one worker has no team or solo warning"; else bad "warning on one worker: $(cat "$work/out")"; fi
+
 # --- an issue failure starts no worker for that task and the rest go on
 newenv
 FAKE_ISSUE_FAIL=alpha run_team start "$tasks" > "$work/out" 2>&1; rc=$?
@@ -550,6 +558,15 @@ printf 'ticket:11\tsomeone\t3000s left\tworking on it\n' > "$fake/claims.txt"
 FAKE_CLAIMS="$fake/claims.txt" run_team start "$tasks" > "$work/out" 2>&1; rc=$?
 waitfor "$td/run/beta.exit"
 if [ "$rc" -eq 1 ] && grep -q "ticket #11 is already claimed by someone" "$work/out" && [ ! -d "$fake/claude-alpha" ]; then ok "a ticket:N claim held by another member blocks the launch like ticket #N does"; else bad "ticket:N claim rc=$rc: $(cat "$work/out")"; fi
+
+# --- a verified feed room replaces the builder's pr: and merged: posts (#3112, design item 734, option A); without one the old words stay
+feed_rules="$(cat "$here/AGENT-PR-RULES.md")"; feed_missing=""
+# shellcheck disable=SC2016
+for want in 'gh-watch status' 'who feed' 'credentialed' 'do not post `pr:` or `merged:`' 'still post `ready:`' 'Without that verified feed'; do
+  grep -qF -- "$want" <<< "$feed_rules" || feed_missing="$feed_missing [rules: $want]"
+  grep -qF -- "$want" <<< "$args" || feed_missing="$feed_missing [brief: $want]"
+done
+if [ -z "$feed_missing" ]; then ok "the brief and AGENT-PR-RULES.md drop pr: and merged: only where a verified feed room runs (#3112)"; else bad "feed room rule missing:$feed_missing"; fi
 
 # --- the dogfood protocol sentences are in the brief and in AGENT-PR-RULES.md (#1384, DOGFOOD.md section 4)
 rules="$(cat "$here/AGENT-PR-RULES.md")"

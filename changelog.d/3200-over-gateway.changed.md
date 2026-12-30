@@ -1,1 +1,0 @@
-- The gateway client's command mapping (`commands/over_gateway.rs`) is split into smaller functions for code health; behaviour is unchanged (#3200).

@@ -50,8 +50,12 @@ mod scopes;
 mod seat_display;
 #[path = "../seat_dynamic.rs"]
 mod seat_dynamic;
+#[path = "../seat_launch_name.rs"]
+mod seat_launch_name;
 #[path = "../seat_model.rs"]
 mod seat_model;
+#[path = "../seat_numbered.rs"]
+mod seat_numbered;
 #[path = "../self_stats.rs"]
 mod self_stats;
 #[path = "../session_bind.rs"]

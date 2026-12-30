@@ -126,10 +126,10 @@ pub use board::{
     MEMBER_RETENTION_SECS, MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, PART_DONE_PREFIX,
     PART_PREFIX, Part, PartState, PartStep, PartTimes, PartWatch, PathReport, STATUS_PREFIX,
     WITHDRAW_PREFIX, age_hm, ask_reach_note, critical_path, current_offers, directives,
-    dm_wake_note, goal_body, goal_shapes, goal_times, handoff_chain, is_offer, is_quiet, lint_goal,
-    nudge_skipped_note, open_goals, part_body, part_done_body, question_line, render_board,
-    render_board_all, render_path, render_who, render_who_json, render_who_probed, short_dir_name,
-    statuses,
+    dm_wake_note, goal_body, goal_shapes, goal_times, handoff_chain, is_directive, is_offer,
+    is_quiet, lint_goal, nudge_skipped_note, open_goals, part_body, part_done_body, question_line,
+    render_board, render_board_all, render_path, render_who, render_who_json, render_who_probed,
+    short_dir_name, statuses,
 };
 pub use briefing::{
     BRIEFING_MAX_BYTES, BRIEFING_RECENT_MESSAGES, BriefingInput, Standing, StartSource, headline,
@@ -160,8 +160,8 @@ pub use questions::{
 pub use quiet::{BROADCAST, BROADCAST_KIND, is_mail};
 pub use seat::{
     ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
-    RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, SeatShown, holder_alive,
-    seat_phrase, settle, valid_session_id,
+    RULE_SUPERSEDED, SEAT_LEASE_SECS, SEAT_NUMBERS, SeatClaim, SeatOutcome, SeatRecord, SeatShown,
+    holder_alive, numbered_name, numbered_of, seat_phrase, settle, valid_session_id,
 };
 pub use seat_dynamic::{
     KIND_DYNAMIC, MAX_DYNAMIC_PER_PARENT, RULE_CAP, RULE_EXISTS, RULE_NOT_PARENT, RULE_NOT_SPAWNED,
@@ -173,8 +173,8 @@ pub use tasks::{
     Task, WORKING_PREFIX, is_finished_line, open_tasks,
 };
 pub use user_decision::{
-    MAX_DECISION_CHARS, USER_DECISION_KIND, is_decision_ask, is_open_decision, prompt_decisions,
-    user_decided,
+    AskClaimants, MAX_DECISION_CHARS, USER_DECISION_KIND, decisions_waiting, is_decision_ask,
+    is_open_decision, prompt_decisions, user_decided,
 };
 pub mod budget;
 pub use claim_age::{AgedClaim, FIRST_MILESTONE_SECS, due_milestone, milestone};
@@ -244,7 +244,7 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
-pub use activity::{ActivityTime, Gap, gap, marks_time};
+pub use activity::{ActivityTime, COMPACTION, Gap, gap, marks_time};
 pub use fact::{fact_body, is_fact};
 pub use mention_notes::{
     GONE_QUIET_SECS, QUIET_SECS, absent_names, addressee_state, gone_mentions, gone_note, is_gone,
@@ -253,7 +253,8 @@ pub use mention_notes::{
 pub use model_bin::{model_bin, model_bin_here};
 pub use room_stats::{ROOM_STATS_TOP, RoomStats};
 pub use self_stats::{
-    SelfClaim, SelfRoom, owed_line, own_posts, render_self, render_self_json, self_room, state_word,
+    Recent, SELF_LOOK_BACK, SelfClaim, SelfRoom, owed_line, own_posts, recent, render_self,
+    render_self_json, self_room, state_word,
 };
 pub use stats_scope::{SCOPE_STATS_VERSION, STATS_SCOPE_MAX_ROOMS, ScopeStats};
 #[cfg(kani)]

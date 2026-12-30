@@ -430,7 +430,7 @@ fn crossing_status(q: &QueuedReview) -> CrossingStatus {
 }
 
 /// The state and the fixed reason for one queue row, from its verdict and what became of it.
-fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
+pub(super) fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
     let category = q.applied.strip_prefix("blocked:");
     match (q.verdict.as_str(), q.applied.as_str(), category) {
         ("", ..) => ("waiting", ""),

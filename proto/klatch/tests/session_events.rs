@@ -39,6 +39,43 @@ fn session_prompt_prints_the_digest_as_plain_text() {
 }
 
 #[test]
+fn session_prompt_no_join_shows_the_digest_without_joining_the_lobby() {
+    let h = Home::new();
+    h.ok("b", &["join", "lobby"]);
+    let o = h.run("a", &["session", "prompt", "--no-join"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let who = h.ok("b", &["who", "lobby"]);
+    assert!(
+        !who.lines()
+            .any(|l| l.split_whitespace().next() == Some("a")),
+        "{who}"
+    );
+}
+
+#[test]
+fn session_end_takes_the_checkpoint_consent() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["claim", "lobby", "src/a.rs"]);
+    h.ok(
+        "a",
+        &[
+            "session",
+            "tool",
+            "edit",
+            "--path",
+            "src/a.rs",
+            "--checkpoint",
+        ],
+    );
+    let o = h.run("a", &["session", "end", "--checkpoint"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    h.ok("b", &["join", "lobby"]);
+    let tasks = h.ok("b", &["tasks", "lobby"]);
+    assert!(tasks.contains("machine checkpoint"), "{tasks}");
+}
+
+#[test]
 fn session_prompt_json_is_one_object_with_the_context() {
     let h = Home::new();
     h.ok("a", &["join", "lobby"]);
@@ -272,9 +309,19 @@ fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_
     let after = h.ok("dev2", &["session", "start"]);
     assert!(after.contains("[klatch team v1]"), "{after}");
     assert!(after.contains("wait-part"), "{after}");
-    // the full convention is there once as well, and the team block comes after the briefing
+    // the full convention is there once as well, and the team block follows it, before the briefing (#3399)
+    let at = |what: &str| {
+        after
+            .find(what)
+            .unwrap_or_else(|| panic!("{what}: {after}"))
+    };
+    assert!(
+        at("[klatch convention v7]") < at("[klatch team v1]")
+            && at("[klatch team v1]") < at("[briefing lobby]"),
+        "{after}"
+    );
     assert_eq!(
-        after.matches("[klatch convention v6]").count(),
+        after.matches("[klatch convention v7]").count(),
         1,
         "{after}"
     );

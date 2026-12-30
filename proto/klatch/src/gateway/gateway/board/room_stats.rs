@@ -24,6 +24,8 @@ impl<S: Store> Gateway<S> {
             now: self.now(),
         };
         let usage = self.store.usage_stats_of(&opts)?;
-        Ok(crate::domain::RoomStats::from_usage(room, &usage))
+        let mut stats = crate::domain::RoomStats::from_usage(room, &usage);
+        stats.pr_cap = self.room_pr_cap(room)?.and_then(|n| i64::try_from(n).ok());
+        Ok(stats)
     }
 }

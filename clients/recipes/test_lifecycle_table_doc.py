@@ -19,11 +19,19 @@ def section():
     return text[start:text.index("## Where to go next")]
 
 
+# every event of the table, and the two things the section says about the traps; a reword edits this list
+WORDS = {
+    "section": (section, [*("`%s`" % e for e in EVENTS), r"not from the standard input", r"SessionEnd"]),
+}
+
+
 class LifecycleTable(unittest.TestCase):
-    def test_every_event_is_in_the_table(self):
-        sec = section()
-        for e in EVENTS:
-            self.assertIn("`%s`" % e, sec, e)
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
 
     def test_every_flag_the_section_names_is_a_real_hook_flag(self):
         if not (KLATCH_BIN and os.path.exists(KLATCH_BIN)):
@@ -35,12 +43,6 @@ class LifecycleTable(unittest.TestCase):
             self.assertIn(flag, help_text, "%s is named in INTEGRATION.md section 12 but not in `klatch hook --help`" % flag)
         for flag in CONSENT_FLAGS:
             self.assertIn(flag, named, "%s is a hook flag the section should explain" % flag)
-
-    def test_the_claims_about_the_traps_are_still_true(self):
-        # the section says these two things; the first lines of the code path are pinned elsewhere, this keeps the words
-        sec = section()
-        self.assertIn("not from the standard input", sec)
-        self.assertIn("SessionEnd", sec)
 
 
 if __name__ == "__main__":

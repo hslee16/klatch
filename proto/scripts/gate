@@ -142,8 +142,8 @@ case "$tools_line" in
   "tools: yes ("*")") echo "gate: scope: $tools_line" ;;
 esac
 export GATE_SKIP_SCRIPT_TESTS="$tools_skip"
-# #3113: with the Rust steps skipped, the bench, coordbench or TypeScript suite may be one the change cannot reach
-# (release/suite-map.list). Only an exact "suites: skip <names> (...)" skips; any other answer runs all three.
+# #3113: with the Rust steps skipped, a suite (a step, or a group of step 11) may be one the change cannot reach
+# (release/suite-map.list). Only an exact "suites: skip <names> (...)" skips; any other answer runs them all.
 suite_skip=" "
 if [ "$rust_skip" -eq 1 ]; then
   suites_line="$("$scope_cmd" --suites 2> /dev/null)"
@@ -152,6 +152,7 @@ if [ "$rust_skip" -eq 1 ]; then
     "suites: skip "*" ("*")") suite_skip="${suites_line#suites: skip }"; suite_skip=" ${suite_skip%% (*} "; echo "gate: scope: $suites_line" ;;
   esac
 fi
+export GATE_SKIP_SUITES="$suite_skip"
 # #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
 # message after KLATCH_HEAVY_WAIT_SECS (default 3600). The lock is released on exit and on INT, TERM and HUP. A gate started by
 # another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
@@ -392,6 +393,13 @@ tool_check() {
   check "$@"
 }
 
+# suite_check <suite> <command...>: a check of step 11 skipped when the suite map says the change cannot reach it (#3113)
+suite_check() {
+  case "${GATE_SKIP_SUITES:-}" in *" $1 "*) return 0 ;; esac
+  shift
+  check "$@"
+}
+
 # The eight largest independent script tests of this step (#3105) run two at a time, in four pairs, through
 # check_together (#3125, owner decision 2026-12-19); the load rule stays: two at once, the watchdog on each, the rest serial.
 repo_checks() {
@@ -402,12 +410,13 @@ repo_checks() {
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
   cheap_release_checks \
     && check python3 -m unittest discover -s clients/recipes -p 'test_*.py' \
-    && check_together "check bash -c 'cd clients/python && python3 -m unittest discover'" "check proto/scripts/test-integrator.sh" \
+    && check_together "suite_check python bash -c 'cd clients/python && python3 -m unittest discover'" "check proto/scripts/test-integrator.sh" \
     && check_together "tool_check proto/scripts/test-gh-watch.sh" "tool_check proto/scripts/test-ask-supervisor.sh" \
     && check_together "tool_check proto/scripts/test-team.sh" "tool_check proto/scripts/test-sweep.sh" \
     && check_together "tool_check proto/scripts/test-gh-watch-supervise.sh" "tool_check proto/scripts/test-integrator-batch.sh" \
     && tool_check proto/scripts/test-lowload.sh \
     && tool_check proto/scripts/test-gate-scope.sh \
+    && tool_check proto/scripts/test-ci-replay.sh \
     && tool_check proto/scripts/test-build-slot.sh \
     && tool_check proto/scripts/test-prune-worktrees.sh \
     && tool_check proto/scripts/test-codescene-components.sh \
@@ -422,11 +431,11 @@ repo_checks() {
     && tool_check proto/scripts/test-project-history.sh \
     && tool_check proto/scripts/test-merge-if-green.sh \
     && check sh install/test-install.sh \
-    && check experiments/gates/test-check-binary.sh \
-    && check experiments/variance/test-repeat.sh \
-    && check experiments/dm-adoption/test-dm-adoption.sh \
-    && check python3 -I experiments/adoption/test_adoption.py \
-    && check python3 -I experiments/adoption/test_runner.py \
+    && suite_check experiments experiments/gates/test-check-binary.sh \
+    && suite_check experiments experiments/variance/test-repeat.sh \
+    && suite_check experiments experiments/dm-adoption/test-dm-adoption.sh \
+    && suite_check experiments python3 -I experiments/adoption/test_adoption.py \
+    && suite_check experiments python3 -I experiments/adoption/test_runner.py \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/readme-quickstart.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/check-integration-examples.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/launcher-demo.sh \

@@ -399,6 +399,11 @@ impl SqliteStore {
             params![req.room, req.path, req.owner, req.reason, req.now + req.ttl, req.scope, req.anchor, req.ttl, since, noted],
         )?;
         if let Some(seq) = ask_number(req.path) {
+            // kept after the claim is gone: whose answer takes a decision off the user's list (#3253)
+            self.exec(
+                "INSERT OR IGNORE INTO ask_claimants(room,seq,owner,since) VALUES(?1,?2,?3,?4)",
+                params![req.room, seq, req.owner, req.now],
+            )?;
             self.exec(
                 "INSERT INTO ask_leases(room,seq,owner,expires) VALUES(?1,?2,?3,?4)
                  ON CONFLICT(room,seq) DO UPDATE SET owner=?3, expires=?4",

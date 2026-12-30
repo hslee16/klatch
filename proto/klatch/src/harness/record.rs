@@ -40,6 +40,13 @@ pub fn parse_record(json: &str) -> Option<Record> {
     })
 }
 
+/// An interactive terminal session as its records show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interactive {
+    pub typed_name: Option<String>,
+    pub cwd: String,
+}
+
 pub trait Registry {
     /// The record filed under this pid, if there is a well formed one.
     fn record_for(&self, pid: u32) -> Option<Record>;
@@ -73,6 +80,35 @@ pub struct FsRegistry {
 }
 
 impl FsRegistry {
+    /// Whether every record of `session` is of an interactive Claude Code session, in a terminal or in the desktop app
+    /// (#3453): `claude -p`, the SDKs and the agents the app runs by itself record another entrypoint. No record says no.
+    pub fn is_interactive(&self, session: &str) -> bool {
+        self.interactive(session).is_some()
+    }
+
+    /// What the records of an `is_interactive` session say about its name and directory. The name is given only when
+    /// a person typed it (`nameSource` is `user`), not one the harness made up.
+    pub fn interactive(&self, session: &str) -> Option<Interactive> {
+        let persons = |pid: u32| {
+            std::fs::read_to_string(self.dir.join(format!("{pid}.json")))
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .filter(|v| {
+                    let entry = v["entrypoint"].as_str();
+                    v["kind"] == "interactive" && matches!(entry, Some("cli" | "claude-desktop"))
+                })
+        };
+        let mut shown: Option<Interactive> = None;
+        for r in self.records().0.iter().filter(|r| r.session_id == session) {
+            let typed = persons(r.pid)?["nameSource"] == "user";
+            shown = Some(Interactive {
+                typed_name: r.name.clone().filter(|_| typed),
+                cwd: r.cwd.clone(),
+            });
+        }
+        shown
+    }
+
     /// `records`, with the records of the pids in `alive` (the pids of a readable process table, `None` when there is
     /// none) read before the others, whatever their age: a forged record for a pid that does not run cannot push a
     /// record of a running process out of the bound (#1692).

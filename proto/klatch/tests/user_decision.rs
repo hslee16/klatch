@@ -134,10 +134,47 @@ fn the_board_shows_a_decision_as_waiting_until_the_user_answers_it() {
 }
 
 #[test]
-fn a_decision_ask_another_member_answered_is_not_listed_as_waiting() {
+fn a_claimers_answer_takes_a_decision_off_the_waiting_list_and_a_reopen_puts_it_back() {
     let (h, n) = room_with_a_decision_ask();
+    h.ok("alice", &["answer", "lobby", &n.to_string(), "B"]);
+    assert_eq!(waiting(&h), "");
+    h.ok("bob", &["post", "lobby", &format!("reopen #{n}: why B?")]);
+    assert!(
+        waiting(&h).contains(&format!("#{n} bob")),
+        "{}",
+        waiting(&h)
+    );
+    h.ok("alice", &["answer", "lobby", &n.to_string(), "because"]);
+    assert_eq!(waiting(&h), "");
+}
+
+#[test]
+fn an_answer_by_a_member_that_never_claimed_the_decision_leaves_it_waiting() {
+    let (h, n) = room_with_a_decision_ask();
+    h.ok("alice", &["claim", "lobby", &format!("ask:{n}")]);
+    h.ok("carol", &["join", "lobby"]);
+    h.ok("carol", &["post", "lobby", &format!("answer to #{n}: B")]);
+    assert!(
+        waiting(&h).contains(&format!("#{n} bob")),
+        "{}",
+        waiting(&h)
+    );
     h.ok("alice", &["post", "lobby", &format!("answer to #{n}: B")]);
     assert_eq!(waiting(&h), "");
+}
+
+#[test]
+fn a_claim_need_info_partial_or_declined_leaves_a_decision_waiting() {
+    let (h, n) = room_with_a_decision_ask();
+    h.ok("alice", &["claim", "lobby", &format!("ask:{n}")]);
+    for words in ["need-info", "partial", "declined"] {
+        let body = match words {
+            "declined" => format!("declined #{n}: busy"),
+            w => format!("{w} #{n}: which one?"),
+        };
+        h.ok("alice", &["post", "lobby", &body]);
+        assert_eq!(waiting(&h).lines().count(), 2, "{words}: {}", waiting(&h));
+    }
 }
 
 #[test]

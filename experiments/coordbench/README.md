@@ -521,6 +521,10 @@ good result (every check passes), and runs the board instrument on a double clai
 other (not reported). Any miss refuses the suite before anything is spent. Each record carries `canaries` and each ledger
 row ends in `canaries ok`. A new fixture needs an entry in `canary.CANARIES`. The fake driver runs none.
 
+The report says how many real-driver runs ran their canaries in the same session (`canaryshare.py`; target: all). The
+`klatch stats --check` counters have their canaries in `proto/klatch/src/domain/stats_check/tests.rs`; a counter without
+one fails the test run.
+
 ## Fake agents
 
 `fake_agent.py` reads a JSON script (the fixture's `fake.json`, or `--fake-script`) and performs file edits, git and klatch
@@ -560,7 +564,9 @@ the record keeps null with a note, and the run stays valid.
 From it the harness fills `metrics.claim_conflicts` and, under `scenario_metrics.store`: `claims_granted`,
 `claims_refused_by_rule`, `claims_released`, `claims_expired`, `asks_created`, `asks_answered`, `asks_closed`,
 `time_to_first_answer_s`, `members_posted_never_read`, `hook_bytes_injected`, `messages_stored` (over all rooms),
-`store_bytes` (the size of `rooms.db` and its write-ahead log, measured by the harness, not from the export), and `asks_cross_check` (the ask counts of the
+`store_bytes` (the size of `rooms.db` and its write-ahead log, measured by the harness, not from the export),
+`team_latency_s` (the critical path of the run room's asks and answers, from a second export for that room; the member
+chain is `team_latency_chain`; null where nobody answered an ask), and `asks_cross_check` (the ask counts of the
 streams, from `asks.py`, next to the store's, with a mismatch flag and a note). The scenario files (`s1` to `s5`, `s7`, `s9`) have a
 `store_metrics` section naming the export field behind each one, and the report shows them per arm. In S4 the ask metrics stay
 stream-based for every arm; the store counts sit beside them with the cross-check. Tests: `tests/test_store_export.py` (with `KLATCH_BIN` set, fake K agents claim,
@@ -790,7 +796,7 @@ binary by scripted members in a temporary store; no model is run. `python3 inter
 found and the counts and times; `--plant` adds a failure that must then be detected: `silent_branch` (an ask left open
 with no live claim), `fork_storm` (more asks than the limit), `crossed_wires` (an answer carries another ask's result
 marker), `context_bleed` (a branch's message carries another brief's marker). `klatch stuck` also lists the silent
-branch's ask once it is 60 seconds old; the run does not wait for that. Design: `research/notes/3176-omnithread.md`.
+branch's ask once it is 60 seconds old; the run does not wait for that. Design: `RESEARCH-NOTES.md`, section 82.
 
 ## Pi and omp workers on a local model (`pidriver.py`, #3082)
 
@@ -806,7 +812,12 @@ pid, status (`finished`, `failed`, `killed`, `timeout`, `not-started`) and token
 "ktoken"), never a price, and is not pooled with the Claude runs. `--max-parallel` caps the workers running at once,
 `--time-limit` and `--max-load` guard the cell, and each worker's process group is killed when it ends.
 
-Not built: `K-mcp`, pass or fail checking of units (so no `units_per_ktoken` yet), wiring into `run.py` and `report.py`.
+`--fixture NAME` in place of `--task` takes a fixture that has a shared tree (`onefile`): each worker gets one of its tasks,
+and after the cell the tree is committed and the hidden check runs on a clone of it. `record.json` then holds
+`units_total`, `units_completed` and `units_per_ktoken` (all null when the checker failed, `checker_error` says why), the
+fixture's digests and the checks.
+
+Not built: `K-mcp`, wiring into `run.py` and `report.py`.
 Tested only with scripted fake harness processes; the token fields follow Pi's documented `--mode json` output and have
 not been checked against a live `pi` or `omp` run.
 

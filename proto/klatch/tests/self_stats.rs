@@ -217,3 +217,65 @@ fn turns_and_tool_calls_are_counted_from_the_hooks_and_no_tool_text_is_kept() {
         "{out} {v}"
     );
 }
+
+#[test]
+fn compactions_are_counted_from_a_session_start_that_says_so() {
+    let h = Home::new();
+    setup(&h);
+    hook_in(&h, "alice", &["hook", "--event", "SessionStart"], "{}");
+    run_hook(&h, "UserPromptSubmit");
+    for _ in 0..2 {
+        hook_in(
+            &h,
+            "alice",
+            &["hook", "--event", "SessionStart"],
+            r#"{"source":"compact"}"#,
+        );
+    }
+    h.ok("alice", &["session", "compact"]);
+    run_hook(&h, "UserPromptSubmit");
+    run_hook(&h, "Stop");
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(out.contains("compactions 3"), "{out}");
+    let v: serde_json::Value =
+        serde_json::from_str(&h.ok("alice", &["stats", "--me", "--json"])).unwrap();
+    assert_eq!(v["time"]["compactions"], 3, "{v}");
+}
+
+// plain mentions and answers given (#3066)
+
+#[test]
+fn a_mention_with_no_reply_is_counted_until_the_member_posts() {
+    let h = Home::new();
+    setup(&h);
+    // the ask of setup names alice too: asks are counted as owed, not as mentions
+    assert_eq!(mine(&h, "alice")["rooms"][0]["mentions"], 0);
+    h.ok("bob", &["post", "lobby", "@alice SECRET-MENTION one"]);
+    h.ok("bob", &["post", "lobby", "@alice SECRET-MENTION two"]);
+    let v = mine(&h, "alice");
+    assert_eq!(v["rooms"][0]["mentions"], 2, "{v}");
+    assert!(v["rooms"][0]["oldest_mention_seconds"].is_i64(), "{v}");
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(out.contains("mentions unanswered 2 (oldest "), "{out}");
+    assert!(!out.contains("SECRET") && !out.contains("bob"), "{out}");
+    h.ok("alice", &["post", "lobby", "seen"]);
+    let v = mine(&h, "alice");
+    assert_eq!(v["rooms"][0]["mentions"], 0, "{v}");
+    assert!(v["rooms"][0]["oldest_mention_seconds"].is_null(), "{v}");
+}
+
+#[test]
+fn a_member_sees_how_many_answers_it_gave() {
+    let h = Home::new();
+    setup(&h);
+    assert_eq!(mine(&h, "alice")["rooms"][0]["answers"], 0);
+    let n = number_before(&h.ok("alice", &["board", "lobby"]), "SECRET-ASK-TEXT");
+    h.ok("alice", &["answer", "lobby", &n, "SECRET-ANSWER"]);
+    assert_eq!(mine(&h, "alice")["rooms"][0]["answers"], 1);
+    assert_eq!(mine(&h, "bob")["rooms"][0]["answers"], 0);
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(
+        out.contains("answers 1") && !out.contains("SECRET"),
+        "{out}"
+    );
+}

@@ -40,7 +40,7 @@ const LOOKS: &[(&str, Act)] = &[
         g.wake_summary(&bob(), "fresh").map(drop)
     }),
     ("wakeable", |g| g.wakeable(&bob(), "fresh").map(drop)),
-    ("wake_mark", |g| g.wake_mark(&bob(), "fresh")),
+    ("wake_mark", |g| g.wake_mark(&bob(), "fresh").map(drop)),
     ("outside_view", |g| {
         g.outside_view(&bob(), "fresh").map(drop)
     }),

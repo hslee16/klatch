@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 61);
+    assert_eq!(SCHEMA_VERSION, 62);
     let columns: String = s
         .conn
         .query_row(
@@ -1011,4 +1011,20 @@ fn a_version_59_database_keeps_the_words_of_its_ended_asks_apart() {
         .map(|m| m.body)
         .collect();
     assert_eq!(words, ["seeking: b"]);
+}
+
+#[test]
+fn a_version_60_database_notes_where_each_room_stood_and_records_later_claimers() {
+    let (s, _db) = migrated_from(
+        "migrate-v60-ask-claimants",
+        60,
+        |s| joined_and_posted(s, "seeking: decision: a"),
+        "DROP TABLE ask_claimants; DROP TABLE ask_claim_cutoffs;",
+    );
+    assert_eq!(s.ask_claimants("r").unwrap().unrecorded_to, 1);
+    s.claim(&ClaimRequest::new(("r", "carol"), "ask:2", 60, ""), 700)
+        .unwrap();
+    s.release("r", "carol", "ask:2").unwrap();
+    let kept = s.ask_claimants("r").unwrap().claims;
+    assert_eq!(kept, [(2, "carol".to_string(), 700)]);
 }

@@ -65,14 +65,18 @@ fn a_late_addressing_is_told_to_each_surface_once() {
         "capable rows are not late"
     );
     assert_eq!(s.untold_routes("r", "coord", 1).unwrap(), [4]);
-    s.mark_told("r", "coord", &[4], 1).unwrap();
+    assert!(s.mark_told("r", "coord", &[4], 1).unwrap());
+    assert!(
+        !s.mark_told("r", "coord", &[4], 1).unwrap(),
+        "the first mark claimed it (#3180)"
+    );
     assert!(s.untold_routes("r", "coord", 1).unwrap().is_empty());
     assert_eq!(
         s.untold_routes("r", "coord", 2).unwrap(),
         [4],
         "the other surface has not"
     );
-    s.mark_told("r", "coord", &[4], 2).unwrap();
+    assert!(s.mark_told("r", "coord", &[4], 2).unwrap());
     assert!(s.untold_routes("r", "coord", 2).unwrap().is_empty());
 }
 

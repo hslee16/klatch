@@ -1,1 +1,0 @@
-- The experimental mutual TLS listener (`klatch-server https`) and the WebSocket route (`GET /v1/ws`) are no longer in a default or released `klatch-server`; build with `--features remote-listeners` to get them (#3264).

@@ -125,6 +125,26 @@ fn it_keeps_watching_and_writes_again_for_the_next_message_but_not_for_the_same_
     assert!(again[1].contains("--discover read r"), "{again:?}");
 }
 
+/// #3399: a wake is a model turn that may read the whole context again, so mail waiting in two rooms is one wake.
+#[test]
+fn mail_waiting_in_two_rooms_is_one_wake_that_names_both() {
+    let h = Home::new();
+    let inbox = Inbox::new(&h.0);
+    for room in ["r1", "r2"] {
+        h.ok("alice", &["join", room]);
+        h.ok("bob", &["post", room, "hello @alice"]);
+    }
+    let _w = watcher(&h, "alice", &inbox, "t");
+    let lines = inbox.next(20).expect("no pointer");
+    for room in ["r1", "r2"] {
+        assert!(
+            lines[1].contains(&format!("--discover read {room}")),
+            "{room}: {lines:?}"
+        );
+    }
+    assert!(inbox.next(8).is_none(), "the second room was a second wake");
+}
+
 #[test]
 fn without_the_socket_variable_it_says_so_and_fails_instead_of_waiting_forever() {
     let h = Home::new();
