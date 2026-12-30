@@ -229,11 +229,7 @@ pub fn run(
         );
     }
     let (path, by_path) = destination(harness, options, io, places)?;
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => bail!("{}: {e}; nothing was written", shown_path(&path)),
-    };
+    let existing = read_existing(&path)?;
     if options.uninstall {
         return uninstall(&path, existing, options, io);
     }
@@ -243,31 +239,11 @@ pub fn run(
             shown_path(&path)
         );
     }
-    let enforce = enforcement(options, existing.as_deref(), io)?;
-    let mut wanted = EXTENSION.to_string();
-    if enforce {
-        wanted = wanted.replacen(ENFORCE_OFF, ENFORCE_ON, 1);
-    }
-    // no question: it is off unless the flag, now or at an earlier install, asked for it
-    let activity = match options.machine_status {
-        Switch::On => true,
-        Switch::Off => false,
-        Switch::Keep => existing
-            .as_deref()
-            .is_some_and(|text| text.lines().any(|line| line == ACTIVITY_ON)),
-    };
-    if activity {
-        wanted = wanted.replacen(ACTIVITY_OFF, ACTIVITY_ON, 1);
-    }
-    let made = existing
-        .as_deref()
-        .map_or_else(|| missing_above(&path), made_by);
-    if made > 0 {
-        wanted = format!("{wanted}{MADE}{made}\n");
-    }
+    let (wanted, chosen) = wanted(&path, existing.as_deref(), options, io)?;
+    let installed = Installed { by_path, ..chosen };
     if existing.as_deref() == Some(wanted.as_str()) {
         writeln!(io.out, "already installed: {}", shown_path(&path))?;
-        return after(harness, &path, by_path, (enforce, activity), io);
+        return after(harness, &path, installed, io);
     }
     check_version(harness, options.force, io)?;
     let what = if existing.is_some() {
@@ -286,15 +262,68 @@ pub fn run(
     }
     init::write_whole(&path, &wanted)?;
     writeln!(io.out, "wrote {}", shown_path(&path))?;
-    after(harness, &path, by_path, (enforce, activity), io)
+    after(harness, &path, installed, io)
+}
+
+/// The text of the file at `path`, or none when there is no file.
+fn read_existing(path: &Path) -> anyhow::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => bail!("{}: {e}; nothing was written", shown_path(path)),
+    }
+}
+
+/// How the copy was installed, as the words after an install say it.
+#[derive(Clone, Copy)]
+struct Installed {
+    by_path: bool,
+    enforce: bool,
+    activity: bool,
+}
+
+/// The copy to write at `path` and the choices in it (`by_path` is the caller's to set).
+fn wanted(
+    path: &Path,
+    existing: Option<&str>,
+    options: &Options,
+    io: &mut Io,
+) -> anyhow::Result<(String, Installed)> {
+    let enforce = enforcement(options, existing, io)?;
+    let mut wanted = EXTENSION.to_string();
+    if enforce {
+        wanted = wanted.replacen(ENFORCE_OFF, ENFORCE_ON, 1);
+    }
+    // no question: it is off unless the flag, now or at an earlier install, asked for it
+    let activity = match options.machine_status {
+        Switch::On => true,
+        Switch::Off => false,
+        Switch::Keep => existing.is_some_and(|text| text.lines().any(|line| line == ACTIVITY_ON)),
+    };
+    if activity {
+        wanted = wanted.replacen(ACTIVITY_OFF, ACTIVITY_ON, 1);
+    }
+    let made = existing.map_or_else(|| missing_above(path), made_by);
+    if made > 0 {
+        wanted = format!("{wanted}{MADE}{made}\n");
+    }
+    let chosen = Installed {
+        by_path: false,
+        enforce,
+        activity,
+    };
+    Ok((wanted, chosen))
 }
 
 /// What to do next, said after an install: how it is loaded, what it needs, what it has not been tested on.
 fn after(
     harness: Harness,
     path: &Path,
-    by_path: bool,
-    (enforce, activity): (bool, bool),
+    Installed {
+        by_path,
+        enforce,
+        activity,
+    }: Installed,
     io: &mut Io,
 ) -> anyhow::Result<()> {
     if by_path {
@@ -349,29 +378,34 @@ fn uninstall(
     options: &Options,
     io: &mut Io,
 ) -> anyhow::Result<()> {
-    match existing {
-        Some(text) if is_klatchs(&text) => {
-            let question = format!("Remove {}?", shown_path(path));
-            if !options.yes && !io.ask(&question, true)? {
-                writeln!(io.out, "nothing removed")?;
-                return Ok(());
-            }
-            std::fs::remove_file(path)
-                .with_context(|| format!("cannot remove {}", shown_path(path)))?;
-            writeln!(io.out, "removed {}", shown_path(path))?;
-            // the directories the install made, as long as nothing else has been put in them
-            for dir in path.ancestors().skip(1).take(made_by(&text)) {
-                if std::fs::remove_dir(dir).is_err() {
-                    break;
-                }
-            }
-        }
-        Some(_) => writeln!(
+    let Some(text) = existing else {
+        writeln!(io.out, "no klatch extension at {}", shown_path(path))?;
+        return Ok(());
+    };
+    if !is_klatchs(&text) {
+        writeln!(
             io.out,
             "{} was not written by klatch; left alone",
             shown_path(path)
-        )?,
-        None => writeln!(io.out, "no klatch extension at {}", shown_path(path))?,
+        )?;
+        return Ok(());
     }
+    let question = format!("Remove {}?", shown_path(path));
+    if !options.yes && !io.ask(&question, true)? {
+        writeln!(io.out, "nothing removed")?;
+        return Ok(());
+    }
+    std::fs::remove_file(path).with_context(|| format!("cannot remove {}", shown_path(path)))?;
+    writeln!(io.out, "removed {}", shown_path(path))?;
+    remove_made(path, made_by(&text));
     Ok(())
+}
+
+/// The directories the install made above `path`, as long as nothing else has been put in them.
+fn remove_made(path: &Path, made: usize) {
+    for dir in path.ancestors().skip(1).take(made) {
+        if std::fs::remove_dir(dir).is_err() {
+            break;
+        }
+    }
 }

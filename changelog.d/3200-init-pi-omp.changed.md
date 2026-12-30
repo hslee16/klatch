@@ -1,0 +1,1 @@
+- Code health: `init --harness pi|omp` (`init_pi_omp.rs`) is split into smaller functions; its behaviour and words are unchanged (#3200).
