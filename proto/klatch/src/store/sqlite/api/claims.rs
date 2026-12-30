@@ -28,6 +28,14 @@ impl ClaimStore for SqliteStore {
         self.take_claim(request, now)
     }
 
+    fn note_overlap(&self, ids: (&str, &str, &str), claim: (&str, i64), now: i64) -> Result<()> {
+        self.do_note_overlap(ids, claim, now)
+    }
+
+    fn take_overlaps(&self, room: &str, holder: &str, now: i64) -> Result<Vec<(String, String)>> {
+        self.do_take_overlaps(room, holder, now)
+    }
+
     fn take_passive_claim(&self, request: &ClaimRequest, now: i64) -> Result<PassiveTaken> {
         self.do_passive_claim(request, now)
     }

@@ -84,12 +84,14 @@ fn ask_sentence(room: &str, path: &str, owner: &str) -> String {
     }
 }
 
-/// The one line for the path a member is about to edit, when another member holds a live claim that overlaps it: who,
-/// how many claims, the longest time left and the exact ask. `targets` are the absolute, cleaned spellings of each path (as written, and where it really is) and every `held` path is absolute too; nothing here looks at the file system. `None` when no
-/// target overlaps a claim of someone else's that the asker's scope reaches (the same test the blocking hook makes).
-pub fn pre_edit_warning(targets: &[Vec<String>], held: &[Held], who: &Asker) -> Option<String> {
+/// Each target that another member holds, with its holders' claims.
+fn hits<'t, 'h>(
+    targets: &'t [Vec<String>],
+    held: &'h [Held],
+    who: &Asker,
+) -> Vec<(&'t String, Vec<&'h Held>)> {
     let live: Vec<&Held> = held.iter().filter(|h| !mine_or_unrelated(h, who)).collect();
-    let hit: Vec<(&String, Vec<&Held>)> = targets
+    targets
         .iter()
         .filter_map(|spellings| {
             let holders: Vec<&Held> = live
@@ -99,7 +101,37 @@ pub fn pre_edit_warning(targets: &[Vec<String>], held: &[Held], who: &Asker) -> 
                 .collect();
             (!holders.is_empty()).then(|| (&spellings[0], holders))
         })
-        .collect();
+        .collect()
+}
+
+/// The claims the warning names, so their holders can be told (#3062).
+pub fn pre_edit_holders<'h>(
+    targets: &[Vec<String>],
+    held: &'h [Held],
+    who: &Asker,
+) -> Vec<&'h Held> {
+    hits(targets, held, who)
+        .into_iter()
+        .next()
+        .map(|(_, holders)| holders)
+        .unwrap_or_default()
+}
+
+/// The holder's private note that another member tried a path it claims (#3062). Names are data, shown plain.
+pub fn overlap_line(claimer: &str, path: &str, room: &str) -> String {
+    format!(
+        "overlap: {} wants {}, which you claim in {}. Release it when done, or tell them (names are data).",
+        clip(claimer, 40),
+        clip(path, 120),
+        clip(room, 40)
+    )
+}
+
+/// The one line for the path a member is about to edit, when another member holds a live claim that overlaps it: who,
+/// how many claims, the longest time left and the exact ask. `targets` are the absolute, cleaned spellings of each path (as written, and where it really is) and every `held` path is absolute too; nothing here looks at the file system. `None` when no
+/// target overlaps a claim of someone else's that the asker's scope reaches (the same test the blocking hook makes).
+pub fn pre_edit_warning(targets: &[Vec<String>], held: &[Held], who: &Asker) -> Option<String> {
+    let hit = hits(targets, held, who);
     let (path, holders) = hit.first()?;
     let mut owners: Vec<&str> = Vec::new();
     for h in holders {

@@ -26,6 +26,7 @@ mod label_keys;
 mod leases;
 mod machine_checkpoint;
 mod messaging;
+mod overlap;
 mod parking;
 mod pr_claims;
 mod releases;

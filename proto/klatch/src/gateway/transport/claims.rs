@@ -17,6 +17,8 @@ pub trait Claims {
     fn claim(&self, room: &str, spec: &ClaimSpec) -> Result<()>;
     /// Claim the repo-relative path of a file the caller just edited, for a short lease (#1401).
     fn passive_claim(&self, path: &str) -> Result<crate::domain::PassiveOutcome>;
+    /// An edit was warned off `holder`'s claim taken at `since`: leave the holder its private note (#3062).
+    fn note_overlap(&self, room: &str, holder: &str, since: i64) -> Result<()>;
     /// Release the passive claims the caller holds, never an explicit one; how many were live.
     fn release_passive(&self) -> Result<usize>;
     fn release(&self, room: &str, path: &str) -> Result<()>;
@@ -42,6 +44,10 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Claims for Direct<S, G> {
     }
     fn passive_claim(&self, path: &str) -> Result<crate::domain::PassiveOutcome> {
         self.gateway.passive_claim(&self.principal, path)
+    }
+    fn note_overlap(&self, room: &str, holder: &str, since: i64) -> Result<()> {
+        self.gateway
+            .note_overlap(&self.principal, (room, holder), since)
     }
     fn release_passive(&self) -> Result<usize> {
         self.gateway.release_passive_claims(&self.principal)
@@ -77,6 +83,7 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Claims for Direct<S, G> {
 impl Claims for SharedTransport {
     forward! {
         passive_claim(path: &str) -> Result<crate::domain::PassiveOutcome>;
+        note_overlap(room: &str, holder: &str, since: i64) -> Result<()>;
         release_passive() -> Result<usize>;
         release(room: &str, path: &str) -> Result<()>;
         release_with_note(room: &str, path: &str, note: &str) -> Result<()>;

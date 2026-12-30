@@ -1,6 +1,7 @@
 //! The SQLite schema and its migrations: `SCHEMA` for a fresh database and one `migrate_vN` step per version, run in
 //! order by `migrate` inside the write lock that `SqliteStore::init` holds.
 use super::be;
+use super::overlap::migrate_v61;
 use crate::domain::Result;
 use crate::store::ids::new_id;
 use rusqlite::{Connection, params};
@@ -75,6 +76,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE stats_credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, rooms TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE settled_words(room TEXT NOT NULL, seq INTEGER NOT NULL, ask INTEGER NOT NULL, PRIMARY KEY(room, seq)) WITHOUT ROWID;
  CREATE INDEX settled_words_ask ON settled_words(room, ask);
+ CREATE TABLE overlap_notes(room TEXT NOT NULL, holder TEXT NOT NULL, claimer TEXT NOT NULL, path TEXT NOT NULL, since INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room, holder, claimer, path, since)) WITHOUT ROWID;
  CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, forward INTEGER NOT NULL DEFAULT -1);
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
  CREATE TABLE ask_claimants(room TEXT NOT NULL, seq INTEGER NOT NULL, owner TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(room, seq, owner)) WITHOUT ROWID;
@@ -211,6 +213,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v58,
     migrate_v59,
     migrate_v60,
+    migrate_v61,
 ];
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.
