@@ -1,0 +1,1 @@
+- A module run of the Linux mutation workflow mutates two copies of the source at a time: on the full archive module the four shards took 18% less time and the longest 27% less, with the same results (#3471).
