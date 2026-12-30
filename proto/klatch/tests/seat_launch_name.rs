@@ -134,6 +134,15 @@ fn with_no_typed_name_other_sessions_keep_the_name_they_had() {
 }
 
 #[test]
+fn a_desktop_app_session_with_no_typed_name_takes_the_repository_name() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "claude-desktop", "shop-3c", "auto");
+    hook(&h, None, "sess-a", "SessionStart");
+    let got = members(&h);
+    assert!(got.contains(&"shop".into()), "{got:?}");
+}
+
+#[test]
 fn a_repository_that_is_the_home_directory_gives_no_name() {
     let h = Home::new().with_store();
     record(&h, 900_001, "sess-a", "cli", "x-3c", "auto");
