@@ -203,7 +203,15 @@ jobs:
           while IFS= read -r g; do files+=(--file "$g"); done < "$RUNNER_TEMP/globs.txt"
           # a mutant can make code write without end; a file size limit (1 GiB) makes it fail instead of filling the disk
           ulimit -f 1048576
-          args=(--in-place --no-shuffle --config .cargo/mutants.toml "${files[@]}" -o "$RUNNER_TEMP/out")
+          # a module run mutates two copied trees at a time (#3471; four made false build timeouts). The tests read
+          # repository files beside the copied workspace, so they are linked there; not .git, which would make every
+          # test's scratch directory look like part of a repository
+          where=(--in-place)
+          if [ -n "$MODULE" ]; then
+            for f in "$GITHUB_WORKSPACE"/*; do ln -sfn "$f" "$TMPDIR/$(basename "$f")"; done
+            where=(-j 2)
+          fi
+          args=("${where[@]}" --no-shuffle --config .cargo/mutants.toml "${files[@]}" -o "$RUNNER_TEMP/out")
           if [ -n "$SINCE" ]; then
             [ -s "$RUNNER_TEMP/list.txt" ] || { echo "nothing to mutate"; exit 0; }
             args+=(--in-diff "$RUNNER_TEMP/since.diff")

@@ -211,6 +211,15 @@ if grep -q "CARGO_INCREMENTAL: '1'" <<< "$run_env" && grep -q "CARGO_PROFILE_DEV
   && grep -q "CARGO_PROFILE_TEST_DEBUG: '0'" <<< "$job_env"; then
   ok "mutant builds are incremental, carry no debug info, and the cache keys on that"; else
   bad "mutant builds are not tuned: job $job_env run $run_env"; fi
+# two copied trees at a time on a module run (#3471). The tests read repository files beside the copied workspace, so
+# they are linked beside the copies; never .git, which would make every scratch directory look like part of a repository
+step="$(sed -n '/- name: Run cargo-mutants/,/- name: Summary/p' "$workflow")"
+# shellcheck disable=SC2016 # the workflow's text is matched as written
+if grep -q 'where=(--in-place)' <<< "$step" && grep -q 'where=(-j 2)' <<< "$step" \
+  && grep -q 'for f in "$GITHUB_WORKSPACE"/\*; do ln -sfn "$f" "$TMPDIR/' <<< "$step" \
+  && grep -q 'args=("${where\[@\]}" --no-shuffle' <<< "$step"; then
+  ok "a module run of the workflow mutates two copies at a time, with the repository beside them"; else
+  bad "the workflow does not run two copies with the repository beside them"; fi
 # a module run is split by default, and leaves runners for the pull request checks
 dflt() { sed -n "/^      $1:/,/default:/s/^ *default: '\([0-9]*\)'.*/\1/p" "$workflow"; }
 if [ "$(dflt shards)" = 4 ] && [ "$(dflt max_parallel)" = 4 ]; then
