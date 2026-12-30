@@ -1,1 +1,0 @@
-- The board keeps a pull request named only by a claim on `pr:N` after the claim lapses or is released without a confirmed merged note, shown with no holder. Store schema 57 (#3248).

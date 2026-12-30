@@ -1,1 +1,0 @@
-- `klatch session start --source startup|resume|clear|compact` tells the start why the session began, for a harness that sends no hook JSON: a compact start's briefing says so, as the Claude Code compact hook's does (#3096).

@@ -1,2 +1,0 @@
-- A session start prints the convention and the team block first, the same bytes at every start of a member in a room, and messages, ages and counts after them, so a provider that caches prompts by prefix can reuse the standing text (#3399).
-- `klatch wake --inbox` puts every room with unread mail into one wake instead of one wake for each room, and INTEGRATION.md says what a wake costs after the provider's prompt cache has expired (#3399).

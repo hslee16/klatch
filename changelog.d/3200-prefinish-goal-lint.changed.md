@@ -1,1 +1,0 @@
-- Internal: the pre-finish lines and the goal overlap warnings are split into smaller functions (#3200); the output is unchanged.

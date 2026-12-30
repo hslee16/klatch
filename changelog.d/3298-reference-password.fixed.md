@@ -1,1 +1,0 @@
-- The credential screen now judges the text after a braced reference: `${X}literal` in a connection URL, a command or after a label is refused, as is a literal password holding `?` or `#` when the URL user is itself a reference. A few templates with a literal suffix are now refused too (#3298).

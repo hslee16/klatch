@@ -1,1 +1,0 @@
-- The `klatch` library no longer has the cancellable look path: `Session::call_cancellable`, `Session::canceller`, `Backend::handle_cancellable`, `Backend::canceller`, `CancelHook`, `NoCancel` and `Outcome` are removed. Their one caller was `klatch acp`, removed earlier; the MCP server ends a `klatch_wait` through its own check and is unchanged (#3280).

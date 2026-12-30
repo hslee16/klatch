@@ -1,6 +1,0 @@
-A session start prints its standing text first, and one inbox wake covers every room (#3399; no schema or wire change; 2026-12-28).
-klatch calls no model API, so prompt caching belongs to the harness, but klatch decides the order of what it injects. A session start printed the notes on refused rooms and the digest before the convention, and the briefing before the team block, so the standing text began at a different place each time. The order is now convention, team block, refused rooms and own lines, digest, briefing. The words, the byte budgets and what is cut are unchanged. The team block moved from after the briefing (#3056) to before it. The Pi and omp extension already put the standing text into the system prompt, apart from the mail, and is unchanged.
-
-    A wake is a model turn, and after the provider's cache has expired it can read the whole context again. The inbox watcher announced one room at each look, so mail in two rooms was two wakes a few seconds apart; it now writes one text with a line for each room. The wake cost is stated where a wake is chosen (INTEGRATION.md, `klatch wake --help`, the delivery view). No cache lifetime is written down, because it differs by provider.
-
-    Not measured: whether a given harness gets a cache hit from the new order. That needs live sessions and the provider's usage figures.

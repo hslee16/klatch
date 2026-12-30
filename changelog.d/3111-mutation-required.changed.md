@@ -1,1 +1,0 @@
-- CONTRIBUTING.md, "Removing tests": removing a test of code in the module groups of `proto/scripts/mutants` now requires a mutation comparison, with and without the test (#3111).

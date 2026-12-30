@@ -1,1 +1,0 @@
-- `post`, `ask` and `dm` run through the daemon now say what klatch saw of the addressee, as the direct commands do; the `post` and `dm` wire results carry the lines in `addressed` (#3252).

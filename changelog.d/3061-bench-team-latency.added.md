@@ -1,1 +1,0 @@
-- The one-room usage report as JSON (`klatch-bench store-stats --room R --json`) has `critical_path`, and a coordbench K run records it as `team_latency_s` with the member chain, shown in the per-metric table (#3061).

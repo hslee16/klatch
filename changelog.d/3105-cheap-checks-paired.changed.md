@@ -1,1 +1,0 @@
-- The gate runs the cheap release checks two at a time instead of one after the other, the same load rule as the paired script tests (#3105).

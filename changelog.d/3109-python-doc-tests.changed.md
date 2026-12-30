@@ -1,1 +1,0 @@
-- The Python checks of the recipe and factory pages keep the same approved wording in one word list per page instead of one test per sentence (#3109).
