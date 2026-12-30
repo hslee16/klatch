@@ -98,6 +98,10 @@ jobs:
   mutants:
     needs: plan
     runs-on: ubuntu-22.04
+    # set for the whole job, before the cache action: it keys on them and restores a build made the same way (#3464)
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
@@ -183,11 +187,8 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ needs.plan.outputs.shards }}
           SINCE: ${{ inputs.since }}
-          # each mutant rebuilds only what it changed (the toolchain and cache actions turn that off), with no debug
-          # info (#3464)
+          # each mutant rebuilds only what it changed (the toolchain and cache actions turn that off) (#3464)
           CARGO_INCREMENTAL: '1'
-          CARGO_PROFILE_DEV_DEBUG: '0'
-          CARGO_PROFILE_TEST_DEBUG: '0'
           # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
           # refuses a long one (unix socket path limit, #778)
           KLATCH_KEY_DIR: ${{ runner.temp }}/keys

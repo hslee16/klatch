@@ -204,9 +204,13 @@ if grep -q 'scripts/mutants-two-stage "$filters"' "$workflow" && grep -q 'script
 
 # a mutant build compiles only what it changed: the toolchain and cache actions turn incremental builds off (#3464)
 run_env="$(sed -n '/- name: Run cargo-mutants/,/run: |/p' "$workflow")"
-if grep -q "CARGO_INCREMENTAL: '1'" <<< "$run_env" && grep -q "CARGO_PROFILE_DEV_DEBUG: '0'" <<< "$run_env" \
-  && grep -q "CARGO_PROFILE_TEST_DEBUG: '0'" <<< "$run_env"; then
-  ok "mutant builds are incremental and carry no debug info"; else bad "mutant builds are not tuned: $run_env"; fi
+# the profile settings are the job's, set before the cache action: it keys on them, so what it restores was built the
+# same way. Set on the run step only, the restored build was compiled again from the start
+job_env="$(sed -n '/^  mutants:/,/^    steps:/p' "$workflow")"
+if grep -q "CARGO_INCREMENTAL: '1'" <<< "$run_env" && grep -q "CARGO_PROFILE_DEV_DEBUG: '0'" <<< "$job_env" \
+  && grep -q "CARGO_PROFILE_TEST_DEBUG: '0'" <<< "$job_env"; then
+  ok "mutant builds are incremental, carry no debug info, and the cache keys on that"; else
+  bad "mutant builds are not tuned: job $job_env run $run_env"; fi
 # a module run is split by default, and leaves runners for the pull request checks
 dflt() { sed -n "/^      $1:/,/default:/s/^ *default: '\([0-9]*\)'.*/\1/p" "$workflow"; }
 if [ "$(dflt shards)" = 4 ] && [ "$(dflt max_parallel)" = 4 ]; then
