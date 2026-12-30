@@ -165,10 +165,13 @@ got="$(python3 -I - "$tmp/two-out/calls" << 'EOF'
 import json, sys
 first, second = [json.loads(line) for line in open(sys.argv[1])]
 common = ["--in-place", "--in-diff", "d.diff", "-E", "never"]
-ok1 = first[-4:] == ["--", "--", "custody", "identity"] and "--shard" in first
+skip = ["--skip", "echo_guard::"]
+ok1 = first[-6:] == ["--", "--", "custody", "identity"] + skip and "--shard" in first
 want = {r"^x\.rs:1:2: replace f\(a\) -> \[u8\] with \*$", r"^t\|1$"}
 got = {second[i + 1] for i, a in enumerate(second) if a == "-F"}
-ok2 = got == want and not {"--shard", "--sharding", "slice", "--", "custody", "old"} & set(second) and set(common) <= set(second)
+# the tests that read the source are skipped in both stages: a mutant changes the source they read (#3471)
+ok2 = got == want and not {"--shard", "--sharding", "slice", "custody", "old"} & set(second) and set(common) <= set(second)
+ok2 = ok2 and second[-4:] == ["--", "--"] + skip and second.count("--") == 2
 print(ok1, ok2)
 EOF
 )"
@@ -184,8 +187,8 @@ for tool in cargo nextest; do
   [ "$tool" = nextest ] && extra=(--test-tool nextest)
   FAKE_OUT="$tmp/two-out" FAKE_PLAN="$tmp/plan" "$two" custody,identity "$tmp/two-out" -- "$tmp/fake-mutants" ${extra[@]+"${extra[@]}"} > /dev/null 2>&1
   got="$(tr -d '"[] ' < "$tmp/two-out/calls")"
-  want='--,--,custody,identity'
-  [ "$tool" = nextest ] && want='--test-tool,nextest,--,custody,identity'
+  want='--,--,custody,identity,--skip,echo_guard::'
+  [ "$tool" = nextest ] && want='--test-tool,nextest,--,custody,identity,--,--skip,echo_guard::'
   if [ "$got" = "$want" ]; then ok "filters reach $tool"; else bad "filters for $tool: $got"; fi
 done
 two_run '[{"rc":0,"caught":["a"]}]'

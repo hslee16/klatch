@@ -1,0 +1,1 @@
+- A mutation run skips the tests that read the source files (`echo_guard::`): a mutant changes what they read, so they could count it as caught with no behaviour tested; they were also the slowest library tests (#3471).
