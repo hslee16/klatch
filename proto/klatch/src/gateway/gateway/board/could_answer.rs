@@ -225,7 +225,10 @@ impl<S: Store> Gateway<S> {
         (rule, reason): (&str, String),
     ) -> Result<String> {
         Ok(match rule {
-            "breaker" => format!("{member} is stopped by the breaker: {reason}"),
+            // the stored reason names the member's own refused calls, which another member is not shown (#3450)
+            "breaker" => {
+                format!("{member} is stopped by the breaker; an admin must allow it again")
+            }
             "admin-block" => format!("{member} was removed from room {room} by the admin"),
             "clearance" => format!(
                 "{member} holds {} in room {room}, which is labelled {}; the admin can raise its clearance or the human can grant it for the room",

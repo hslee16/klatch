@@ -347,6 +347,15 @@ pub fn is_safety_rule(rule: &str) -> bool {
         || rule.starts_with("scrub:")
 }
 
+/// Whether a refusal under `rule` of `operation` counts toward the circuit breaker: a safety rule, except a refused
+/// read of a direct message room (#3450). The read is refused and recorded all the same; a saved command that still
+/// reads under an old member name is a mistake, and nothing is shown to it.
+pub fn counts_toward_breaker(rule: &str, operation: &str) -> bool {
+    let dm_read =
+        matches!(rule, "dm-members" | "dm-reserved") && matches!(operation, "read" | "subscribe");
+    is_safety_rule(rule) && !dm_read
+}
+
 /// A refused call to keep a record of: who, where, which operation and the rule. Never the refused text.
 #[derive(Debug, Clone, Copy)]
 pub struct NewRefusal<'a> {

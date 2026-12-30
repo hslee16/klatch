@@ -282,7 +282,10 @@ fn a_room_recorded_for_another_pair_still_refuses_a_dm() {
         rule_of(g.dm(&a, "b.c", "y", None).unwrap_err()),
         "dm-members"
     );
-    assert_eq!(g.store.refusal_rules_since("a", 0).unwrap(), ["dm-members"]);
+    assert_eq!(
+        g.store.refusal_rules_since("a", 0).unwrap(),
+        [("dm-members".to_string(), "dm".to_string())]
+    );
     assert_eq!(
         g.store
             .policy_get(&format!("dm:{room}"))

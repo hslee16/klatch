@@ -189,7 +189,7 @@ impl PolicyStore for SpyStore {
         self.inner.refusals_of(member, limit)
     }
 
-    fn refusal_rules_since(&self, member: &str, since: i64) -> Result<Vec<String>> {
+    fn refusal_rules_since(&self, member: &str, since: i64) -> Result<Vec<(String, String)>> {
         let rules = self.inner.refusal_rules_since(member, since);
         if let Some(hook) = self.in_refusal_window.borrow().as_ref() {
             hook();
