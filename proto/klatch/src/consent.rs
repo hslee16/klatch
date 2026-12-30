@@ -525,6 +525,7 @@ mod path_echo_tests {
             &mut Io {
                 input: &mut input,
                 out: &mut out,
+                fancy: false,
             },
             &places,
         );

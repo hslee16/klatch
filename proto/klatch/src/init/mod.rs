@@ -73,6 +73,9 @@ pub struct Options {
 pub struct Io<'a> {
     pub input: &'a mut dyn BufRead,
     pub out: &'a mut dyn Write,
+    /// Both ends are a terminal that can draw: questions are menus, and the diff is coloured unless `NO_COLOR` is set
+    /// (#3482). Piped answers, tests and scripts read and write plain lines.
+    pub fancy: bool,
 }
 
 /// The places `init` works with: the project it was run in, the home directory (if known) and this binary.
@@ -122,6 +125,9 @@ impl Io<'_> {
 
     /// Ask a yes or no question; an empty answer, end of input and anything but yes mean `default`.
     pub(crate) fn ask(&mut self, question: &str, default_yes: bool) -> anyhow::Result<bool> {
+        if self.fancy {
+            return prompt::confirm(question, default_yes);
+        }
         write!(
             self.out,
             "{question} [{}] ",
@@ -151,6 +157,11 @@ impl Io<'_> {
         self.ask(question, true)
     }
 
+    /// The one line that says what the next question means, set apart from the one before it.
+    fn explain(&mut self, line: &str) -> anyhow::Result<()> {
+        Ok(writeln!(self.out, "\n{line}")?)
+    }
+
     fn choose_scope(&mut self, options: &Options) -> anyhow::Result<Scope> {
         if let Some(scope) = options.scope {
             return Ok(scope);
@@ -158,12 +169,8 @@ impl Io<'_> {
         if options.yes {
             bail!("init --yes asks nothing, so it needs --scope project, user or both");
         }
-        write!(
-            self.out,
-            "Where should klatch install its hooks? project (.claude/settings.local.json here), user (~/.claude/settings.json; recommended, so a new worktree, another project and a headless worker get them too) or both [project]: "
-        )?;
-        self.out.flush()?;
-        match self.read_line()?.as_str() {
+        let word = self.pick(&SCOPE_QUESTION)?;
+        match word.as_str() {
             "" | "project" => Ok(Scope::Project),
             "user" => Ok(Scope::User),
             "both" => Ok(Scope::Both),
@@ -174,6 +181,29 @@ impl Io<'_> {
         }
     }
 
+    /// A question with a fixed set of answers, the first of which is the default: a menu on a terminal, else its
+    /// lines and one line of input (empty for the default).
+    pub(crate) fn pick(&mut self, q: &prompt::Choice) -> anyhow::Result<String> {
+        if self.fancy {
+            return prompt::select(self.out, q);
+        }
+        writeln!(self.out, "{}", q.title)?;
+        for (word, means) in q.options {
+            writeln!(self.out, "  {word}: {means}")?;
+        }
+        let words: Vec<&str> = q.options.iter().map(|(w, _)| *w).collect();
+        let last = words.len() - 1;
+        write!(
+            self.out,
+            "{} or {} [{}]: ",
+            words[..last].join(", "),
+            words[last],
+            words[0]
+        )?;
+        self.out.flush()?;
+        self.read_line()
+    }
+
     pub(crate) fn choose_board(&mut self, options: &Options) -> anyhow::Result<Option<String>> {
         if let Some(room) = &options.board {
             return Ok(Some(room.clone()));
@@ -181,10 +211,8 @@ impl Io<'_> {
         if options.yes {
             return Ok(None);
         }
-        let show = self.ask(
-            "Show the lobby board when a session starts? This reads the lobby before the session has joined it.",
-            false,
-        )?;
+        self.explain("The board shows who is doing what. Showing it reads the lobby before the session joins.")?;
+        let show = self.ask("Show the board when a session starts?", false)?;
         Ok(show.then(|| "lobby".to_string()))
     }
 
@@ -193,16 +221,22 @@ impl Io<'_> {
         let board = self.choose_board(options)?;
         // Joining the default lobby at session start is on: installing the hooks is the consent (DESIGN section 24,
         // 25.10).
+        if !options.no_lobby && !options.yes {
+            self.explain("The lobby is the room every session shares. Without it, others cannot message you.")?;
+        }
         let join = self.on_unless(
             options.no_lobby,
             options.yes,
-            "Join every new session to the default lobby automatically?",
+            "Add each new session to the lobby?",
         )?;
         // The SessionEnd hook is on by default: it only marks the session done in klatch's own store.
+        if !options.no_session_end && !options.yes {
+            self.explain("Without this, an ended session stays on the board for a while.")?;
+        }
         let session_end = self.on_unless(
             options.no_session_end,
             options.yes,
-            "Mark a session done when it ends, so it leaves the lobby board at once?",
+            "Mark a session done when it ends?",
         )?;
         if options.checkpoint == Switch::On && !session_end {
             bail!("--checkpoint needs the SessionEnd hook, which --no-session-end leaves out");
@@ -343,7 +377,8 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
         .unwrap_or_default();
     let new = serde_json::to_string_pretty(&merged)?;
     writeln!(io.out, "{} ({label}):", shown_path(&path))?;
-    write!(io.out, "{}", settings_diff(&old, &new))?;
+    let colour = io.fancy && prompt::colour();
+    write!(io.out, "{}", paint_diff(&settings_diff(&old, &new), colour))?;
     if !yes && !io.ask(&format!("Write {}?", shown_path(&path)), false)? {
         writeln!(io.out, "skipped {}", shown_path(&path))?;
         return Ok(());
@@ -498,9 +533,13 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
     }
     write!(
         io.out,
-        "{}",
+        "\n{}",
         next_steps(std::env::var_os("KLATCH_HOME").as_deref(), places.home)
     )?;
+    if channel.is_some() {
+        let inbox = channel::has_inbox_wake(places);
+        write!(io.out, "\n{}", channel::launch_text(inbox))?;
+    }
     Ok(())
 }
 
@@ -513,7 +552,7 @@ pub(crate) fn next_steps(klatch_home: Option<&std::ffi::OsStr>, home: Option<&Pa
         (None, None) => "~/.klatch".to_string(),
     };
     format!(
-        "klatch keeps its data in {data} (set KLATCH_HOME to move it; init neither creates nor changes it).\nNext: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.\nSet that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).\n"
+        "klatch keeps its data in {data} (set KLATCH_HOME to move it; init neither creates nor changes it).\nCheck the install with `klatch doctor`; it only reads.\nIf no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.\n"
     )
 }
 
@@ -528,8 +567,12 @@ mod flags;
 mod hooks;
 mod optional;
 #[cfg(test)]
+mod output_tests;
+#[cfg(test)]
 mod path_echo_tests;
 mod pre_edit;
+mod prompt;
+use prompt::SCOPE_QUESTION;
 #[cfg(test)]
 mod recheck_tests;
 mod removal;
@@ -547,5 +590,7 @@ pub use flags::*;
 pub use hooks::*;
 pub use optional::*;
 pub use pre_edit::*;
+pub(crate) use prompt::colour;
+pub use prompt::fancy_terminal;
 use removal::uninstall;
 pub use removal::*;

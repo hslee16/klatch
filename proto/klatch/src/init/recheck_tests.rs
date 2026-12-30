@@ -103,6 +103,7 @@ fn run_with(
         &mut Io {
             input,
             out: &mut out,
+            fancy: false,
         },
         &places,
     );

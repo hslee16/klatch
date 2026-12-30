@@ -50,9 +50,10 @@
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --no-machine-status: the hook commands
@@ -158,9 +159,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --no-machine-status: the hook commands
@@ -267,9 +269,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --checkpoint --no-machine-status: the hook commands
@@ -376,9 +379,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --checkpoint --no-machine-status: the hook commands
@@ -485,9 +489,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --machine-status: the hook commands
@@ -594,9 +599,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --machine-status: the hook commands
@@ -703,9 +709,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --checkpoint --machine-status: the hook commands
@@ -812,9 +819,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --checkpoint --machine-status: the hook commands
@@ -932,9 +940,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --stop-warn --no-machine-status: the hook commands
@@ -1053,9 +1062,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --stop-warn --no-machine-status: the hook commands
@@ -1174,9 +1184,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --checkpoint --stop-warn --no-machine-status: the hook commands
@@ -1295,9 +1306,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --checkpoint --stop-warn --no-machine-status: the hook commands
@@ -1416,9 +1428,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --machine-status --stop-warn: the hook commands
@@ -1537,9 +1550,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --machine-status --stop-warn: the hook commands
@@ -1658,9 +1672,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --checkpoint --machine-status --stop-warn: the hook commands
@@ -1779,9 +1794,10 @@ A change takes effect at the next session; one already running keeps the hooks i
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### klatch init --passive-claims --checkpoint --machine-status --stop-warn: the hook commands

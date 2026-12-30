@@ -50,6 +50,7 @@ fn go(o: &Options, project: &Path, home: &Path, answers: &str) -> (String, anyho
         &mut Io {
             input: &mut input,
             out: &mut out,
+            fancy: false,
         },
         &places,
     );

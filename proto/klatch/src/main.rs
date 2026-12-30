@@ -1032,6 +1032,7 @@ fn run_consent(options: &consent::Options) -> Result<()> {
         &mut init::Io {
             input: &mut std::io::stdin().lock(),
             out: &mut std::io::stdout().lock(),
+            fancy: init::fancy_terminal(),
         },
         &init::Places {
             project_dir: &std::env::current_dir()?,
@@ -1050,6 +1051,7 @@ fn run_init(options: &init::Options) -> Result<()> {
         &mut init::Io {
             input: &mut std::io::stdin().lock(),
             out: &mut std::io::stdout().lock(),
+            fancy: init::fancy_terminal(),
         },
         &init::Places {
             project_dir: &std::env::current_dir()?,

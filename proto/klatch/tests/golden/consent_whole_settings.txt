@@ -60,9 +60,10 @@
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### no consent beyond the default: the settings file
@@ -273,9 +274,10 @@ note: the inbox wake needs Claude Code 2.1.224 or later
 +   }
 + }
 wrote <PROJECT>/.claude/settings.local.json
+
 klatch keeps its data in <HOME>/.klatch (set KLATCH_HOME to move it; init neither creates nor changes it).
-Next: run `klatch doctor` to check the install; it only reads, and it warns while no admin passphrase is set.
-Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
+Check the install with `klatch doctor`; it only reads.
+If no admin passphrase is set yet, set it yourself in a terminal: `klatch admin init-passphrase`.
 (ended: ok)
 
 ### board, enforce and wake only: the settings file

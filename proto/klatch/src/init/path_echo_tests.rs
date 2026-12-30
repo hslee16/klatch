@@ -55,6 +55,7 @@ fn run_in(
         &mut Io {
             input: &mut input,
             out: &mut out,
+            fancy: false,
         },
         &places,
     );

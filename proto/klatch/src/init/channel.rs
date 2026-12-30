@@ -6,6 +6,7 @@
 //! `Failed to connect`). The wake hook is left as it is: the channel and the wake watcher share one wake cursor, so a
 //! message is announced once by whichever fires first.
 
+use super::optional::has_wake_inbox_hook;
 use super::*;
 use std::time::Duration;
 
@@ -137,16 +138,18 @@ fn text_of(path: &Path) -> anyhow::Result<String> {
     Ok(s.to_string())
 }
 
+const MCP_SCOPE_QUESTION: prompt::Choice = prompt::Choice {
+    title: "Where should Claude Code keep the channel entry? The channel wakes an idle session. [local]",
+    options: &[
+        ("local", "only you, this directory"),
+        ("project", "shared with others through .mcp.json"),
+        ("user", "all your projects"),
+    ],
+};
+
 impl Io<'_> {
     fn choose_mcp_scope(&mut self) -> anyhow::Result<McpScope> {
-        write!(
-            self.out,
-            "Where should Claude Code keep the klatch channel entry? local (only you, this directory), project (.mcp.json, shared) or user (all your projects) [local]: "
-        )?;
-        self.out.flush()?;
-        let mut line = String::new();
-        self.input.read_line(&mut line)?;
-        match line.trim().to_ascii_lowercase().as_str() {
+        match self.pick(&MCP_SCOPE_QUESTION)?.as_str() {
             "" | "local" => Ok(McpScope::Local),
             "project" => Ok(McpScope::Project),
             "user" => Ok(McpScope::User),
@@ -228,7 +231,30 @@ pub(super) fn set_env_name(settings: &mut Value, name: &str) -> Result<(), Strin
 /// omp reads a project `.mcp.json`, which is where `--scope project` puts the entry (#3086).
 const OMP_NOTE: &str = "Note: omp also loads .mcp.json, so an omp session in this repository would start the project-scope server as this same member, sharing its read position. --channel=local avoids that.\n";
 
-const REQUIREMENTS: &str = "Start Claude Code with the channel loaded, at every launch:\n  DO_NOT_TRACK=0 claude --dangerously-load-development-channels server:klatch\nRequirements: a claude.ai or Console login; feature-flag fetching on (DO_NOT_TRACK=1 turns channels off); an interactive session (ignored under -p); the development flag at every launch. The wake hook stays as it is: the channel and the wake watcher share one wake cursor, so a message is announced once by whichever fires first, and a session launched without the flag is still woken.\nCheck with `claude mcp list` (a failing server shows there, not in the session) and `klatch doctor`.\n";
+/// What a person needs to start a session with the channel, ending with the command (#3481). `inbox` is whether the
+/// inbox wake hook is installed: without it a session started without the flag is not woken (#3480).
+pub(super) fn launch_text(inbox: bool) -> String {
+    let without = if inbox {
+        "A session started without the flag is still woken by the inbox wake hook."
+    } else {
+        "A session started without the flag is not woken: it sees mail at its next prompt or tool call\n(`klatch init --wake-inbox` adds a wake for it)."
+    };
+    format!(
+        "The channel needs a claude.ai or Console login and an interactive session (not -p); DO_NOT_TRACK=1 turns\nchannels off. {without}\nCheck it with `claude mcp list` (a failing server shows there, not in the session).\n\nNext, start Claude Code with the channel, at every launch:\n  DO_NOT_TRACK=0 claude --dangerously-load-development-channels server:klatch\n"
+    )
+}
+
+/// Whether a settings file of this project or of the user holds the inbox wake hook. A file that cannot be read
+/// counts as holding none, so the text never promises a wake that may not be there.
+pub(super) fn has_inbox_wake(places: &Places) -> bool {
+    let Ok(files) = super::targets(Scope::Both, places) else {
+        return false;
+    };
+    files.iter().any(|(_, path)| {
+        let settings = read_settings(path).ok().flatten();
+        settings.as_ref().is_some_and(has_wake_inbox_hook)
+    })
+}
 
 /// After the settings are written: show the command and run it on consent.
 pub(super) fn register(r: &Resolved, yes: bool, io: &mut Io) -> anyhow::Result<()> {
@@ -260,7 +286,6 @@ pub(super) fn register(r: &Resolved, yes: bool, io: &mut Io) -> anyhow::Result<(
             writeln!(io.out, "skipped; run the command above yourself")?;
         }
     }
-    write!(io.out, "{REQUIREMENTS}")?;
     Ok(())
 }
 

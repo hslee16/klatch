@@ -160,6 +160,7 @@ cli = [
     "serde_json/preserve_order",
     "dep:anyhow",
     "dep:clap",
+    "dep:dialoguer",
     "dep:libc",
     "dep:rusqlite",
     "dep:zeroize",
@@ -202,6 +203,9 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
+# The menus and yes/no questions of `klatch init` on a terminal (#3482). No default features: no editor, no password
+# prompt, no fuzzy matching.
+dialoguer = { version = "0.12", default-features = false, optional = true }
 rusqlite = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }
 zeroize = { version = "1", optional = true }

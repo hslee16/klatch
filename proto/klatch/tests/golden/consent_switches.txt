@@ -85,9 +85,8 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "timeout": 30
             }
   ...
-          ]
         }
--     ],
+      ]
 -     "SubagentStop": [
 -       {
 -         "hooks": [
@@ -98,7 +97,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -           }
 -         ]
 -       }
-      ]
+-     ]
     }
 wrote <PROJECT>/.claude/settings.local.json
 This takes effect at the next session; one already running keeps the hooks it started with.
@@ -113,9 +112,8 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent session-end on
 <PROJECT>/.claude/settings.local.json (project):
-          ]
         }
-+     ],
+      ],
 +     "SessionEnd": [
 +       {
 +         "hooks": [
@@ -126,7 +124,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 +           }
 +         ]
 +       }
-      ]
++     ]
     }
 wrote <PROJECT>/.claude/settings.local.json
 This takes effect at the next session; one already running keeps the hooks it started with.
@@ -154,9 +152,8 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent enforce on
 <PROJECT>/.claude/settings.local.json (project):
-          ]
         }
-+     ],
+      ],
 +     "PreToolUse": [
 +       {
 +         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
@@ -168,7 +165,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 +           }
 +         ]
 +       }
-      ]
++     ]
     }
 wrote <PROJECT>/.claude/settings.local.json
 This takes effect at the next session; one already running keeps the hooks it started with.
@@ -456,9 +453,9 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -             "command": "<KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn",
               "timeout": 30
             }
-          ]
+  ...
         }
--     ],
+      ]
 -     "PreToolUse": [
 -       {
 -         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
@@ -470,7 +467,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -           }
 -         ]
 -       }
-      ]
+-     ]
     }
 wrote <PROJECT>/.claude/settings.local.json
 This takes effect at the next session; one already running keeps the hooks it started with.
