@@ -6,7 +6,7 @@ use super::folding::fold_lower;
 use super::tests_fold_data::{NFKC_MULTI, NFKC_RUNS};
 use super::*;
 
-mod separators;
+mod separator_tests;
 
 /// Every Unicode category Cf character plus the Default_Ignorable_Code_Point ranges, as inclusive ranges, generated with
 /// python unicodedata (Unicode 17.0.0). This is a second copy on purpose: the table in `domain/invisible.rs` is checked
