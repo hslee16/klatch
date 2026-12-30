@@ -6,7 +6,7 @@
 #
 # Stage one runs each mutant against the module's own tests only, so most are caught without the slow unrelated tests.
 # Stage two runs every mutant that was not caught (missed or timed out) against all the tests the command names, so the
-# result is what one full run would report. The survivors are named one by one and not sharded: cargo mutants --iterate
+# result is what one full run would report, less the tests named in SKIP. The survivors are named one by one and not sharded: cargo mutants --iterate
 # drops the caught mutants before it shards, so --iterate --shard would skip survivors.
 import json
 import os
@@ -17,6 +17,9 @@ import sys
 MARK = "first-stage"
 # options of the first stage that would widen or shift the set of mutants of the second
 DROP = ("--shard", "--sharding", "-F", "--re")
+# Tests that read the source files. A mutant changes what they read, so they can fail with no behaviour tested and count
+# the mutant as caught (#3471). They test their own scanner and the source text only, and are the slowest of the library.
+SKIP = ("echo_guard::",)
 
 
 def lines(path):
@@ -88,7 +91,10 @@ def main(argv):
     print("mutants: stage 1, the tests named " + " ".join(filters), flush=True)
     # cargo test takes one name before its own "--" and any number after it
     sep = ["--"] if "nextest" in cmd else ["--", "--"]
-    rc = subprocess.run(cmd + sep + filters).returncode
+    skip = [a for name in SKIP for a in ("--skip", name)]
+    # nextest takes --skip only after a "--" of its own; cargo test already has it in sep
+    skip_sep = ["--"] if "nextest" in cmd else []
+    rc = subprocess.run(cmd + sep + filters + skip_sep + skip).returncode
     # 2 is missed mutants and 3 timeouts; anything else is all caught (0) or a run that did not happen
     if rc not in (2, 3):
         return rc
@@ -97,7 +103,7 @@ def main(argv):
         return rc
     open(os.path.join(new, MARK), "w", encoding="utf-8").close()
     print("mutants: stage 2, %d survivor(s) against every test" % len(survivors), flush=True)
-    rc = subprocess.run(second_stage(cmd, survivors)).returncode
+    rc = subprocess.run(second_stage(cmd, survivors) + ["--", "--"] + skip).returncode
     merge(out)
     return rc
 
