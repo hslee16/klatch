@@ -445,7 +445,7 @@ impl PolicyStore for FlakyStore {
     fn refusals_of(&self, m: &str, l: usize) -> Result<Vec<crate::domain::RefusalRecord>> {
         self.inner.refusals_of(m, l)
     }
-    fn refusal_rules_since(&self, m: &str, s: i64) -> Result<Vec<String>> {
+    fn refusal_rules_since(&self, m: &str, s: i64) -> Result<Vec<(String, String)>> {
         self.inner.refusal_rules_since(m, s)
     }
 }

@@ -7,6 +7,7 @@
 use super::*;
 use crate::domain::{Attribution, NEXT_STEP};
 use crate::store::{AuditBound, NewAudit};
+use std::collections::BTreeMap;
 
 pub(super) const CANARY: &str = "canary:";
 /// The `kind` of a planted canary message.
@@ -18,7 +19,7 @@ pub(super) const CANARY_MEMBER: &str = "canary";
 pub const BREAKER_REFUSALS: usize = 5;
 pub const BREAKER_WINDOW_SECS: i64 = 300;
 
-use crate::store::is_safety_rule;
+use crate::store::counts_toward_breaker;
 
 /// The detail of a tripwire row for a hit that paused nothing says this; the bound below counts those rows only (#2442).
 const NOT_PAUSED: &str = "; the room was not paused";
@@ -227,12 +228,25 @@ impl<S: Store> Gateway<S> {
         let rules = self
             .store
             .refusal_rules_since(&who.member, now - BREAKER_WINDOW_SECS)?;
-        let n = rules.iter().filter(|r| is_safety_rule(r)).count();
+        let mut counted = BTreeMap::new();
+        for (rule, operation) in &rules {
+            if counts_toward_breaker(rule, operation) {
+                *counted.entry((rule, operation)).or_insert(0usize) += 1;
+            }
+        }
+        let n: usize = counted.values().sum();
         if n < BREAKER_REFUSALS {
             return Ok(());
         }
+        let what = counted
+            .iter()
+            .map(|((rule, operation), times)| format!("{rule} on {operation} x{times}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         let why = format!(
-            "you were stopped after {n} refused calls in {BREAKER_WINDOW_SECS} seconds; an admin must allow you again"
+            "you were stopped after {n} refused calls in {BREAKER_WINDOW_SECS} seconds ({what}); an admin must \
+             allow you again with `klatch admin allow {} --all-rooms`. `klatch refusals` lists your refused calls",
+            who.member
         );
         self.store.policy_set(&key, Some(&why), now)?;
         self.store.record_audit(

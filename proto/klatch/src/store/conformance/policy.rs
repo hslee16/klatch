@@ -92,7 +92,10 @@ pub fn the_rules_a_member_was_refused_under_since_a_time_are_counted_per_member<
             .unwrap();
     }
     assert_eq!(s.refusal_rules_since("alice", 40).unwrap().len(), 2);
-    assert_eq!(s.refusal_rules_since("bob", 40).unwrap(), vec!["label"]);
+    assert_eq!(
+        s.refusal_rules_since("bob", 40).unwrap(),
+        vec![("label".to_string(), "post".to_string())]
+    );
     assert!(s.refusal_rules_since("carol", 0).unwrap().is_empty());
 }
 pub fn the_audit_page_filters_before_the_limit_leaves_out_the_note_and_counts_what_it_hid<
