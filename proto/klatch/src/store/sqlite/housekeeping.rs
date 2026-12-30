@@ -148,6 +148,7 @@ impl SqliteStore {
             "DELETE FROM hook_runs WHERE member=?1",
             "DELETE FROM member_mode WHERE member=?1",
             "DELETE FROM claim_waits WHERE member=?1",
+            "DELETE FROM overlap_notes WHERE holder=?1",
             "DELETE FROM member_parked WHERE member=?1",
             "DELETE FROM member_trail WHERE member=?1",
             "DELETE FROM machine_checkpoints WHERE member=?1",
