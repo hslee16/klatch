@@ -1,1 +1,0 @@
-- A delivered `directive:` now says how to answer it (`ack #N` or `declined #N: <why>`), and `klatch admin directive ROOM TEXT` lets you give one yourself at your own terminal. No agent can give one in your name.

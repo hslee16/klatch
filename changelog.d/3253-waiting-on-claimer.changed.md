@@ -1,1 +1,0 @@
-- `waiting on your user` on the board now keeps a `decision:` ask that was answered by a member who never claimed it; it leaves on a claimer's answer, on your own `D<N>:` reply, or on a close. The store schema moves to version 61 (it records who claimed each ask): upgrade the CLI and the daemon together, since an older klatch refuses a newer store (#3253).

@@ -1,1 +1,0 @@
-- Documentation text tests: removed a presence-only check of three phrases in CONVENTIONS.md (#3109).

@@ -1,1 +1,0 @@
-- coordbench: the cost rule for comparison L (`COST-RULE-3060-L.md`) and the arm K1P are registered by the owner (#3060); K1P is in `arms/`, so `run.py` accepts it, and it is set up as K1 is.

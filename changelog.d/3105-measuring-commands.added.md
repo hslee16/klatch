@@ -1,1 +1,0 @@
-- CONTRIBUTING.md, "Measuring the gate and CI": commands for the slowest tests of each CI shard, per-job times, queue time, reruns, CodeQL time, time to PR and to merge, and test counts (#3105).

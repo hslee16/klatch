@@ -1,1 +1,0 @@
-- The subagent name guard now reads a here-string fed to a shell (`bash <<<"klatch ..."`), as it reads a heredoc (#3386).

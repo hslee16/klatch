@@ -796,7 +796,7 @@ binary by scripted members in a temporary store; no model is run. `python3 inter
 found and the counts and times; `--plant` adds a failure that must then be detected: `silent_branch` (an ask left open
 with no live claim), `fork_storm` (more asks than the limit), `crossed_wires` (an answer carries another ask's result
 marker), `context_bleed` (a branch's message carries another brief's marker). `klatch stuck` also lists the silent
-branch's ask once it is 60 seconds old; the run does not wait for that. Design: `research/notes/3176-omnithread.md`.
+branch's ask once it is 60 seconds old; the run does not wait for that. Design: `RESEARCH-NOTES.md`, section 82.
 
 ## Pi and omp workers on a local model (`pidriver.py`, #3082)
 

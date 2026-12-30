@@ -1,1 +1,0 @@
-- `klatch convention` (also `--subagent`) reminds the parent, on stderr and outside the pasted brief, to add the four part-brief lines (`Output:`, `Where to look:`, `Not yours:`, `Done when:`) (#3055).

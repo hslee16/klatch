@@ -1,1 +1,0 @@
-- `proto/scripts/coordinator-check` shows what `klatch stats ROOM --check` finds in the room (silent members, a silent room, unanswered asks), or `nothing off` (#3058).

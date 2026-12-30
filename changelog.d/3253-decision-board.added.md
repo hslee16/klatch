@@ -1,1 +1,0 @@
-- `klatch board` opens with `waiting on your user`: the open `decision:` asks the user has not yet answered with `D<N>: words` (#3253).

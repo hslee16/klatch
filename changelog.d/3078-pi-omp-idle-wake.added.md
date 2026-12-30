@@ -1,1 +1,0 @@
-- The Pi and omp extension wakes an idle session for mail addressed to its member (a DM, a mention or an ask to it), at most 3 times in a row without a prompt from a person, through the new `klatch wake --addressed` (#3078).

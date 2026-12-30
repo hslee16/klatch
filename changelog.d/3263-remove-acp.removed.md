@@ -1,1 +1,0 @@
-- `klatch acp`, the experimental read-only agent for ACP editors, is removed; it was never checked against a real editor. #3265 keeps the way back (#3263).

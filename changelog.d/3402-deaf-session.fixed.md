@@ -1,1 +1,0 @@
-- A Claude Code session launched with the klatch channel flag while `DO_NOT_TRACK` is set is told at session start that no channel will wake it; this line and the missing channel server line are now shown to the person too (#3402).

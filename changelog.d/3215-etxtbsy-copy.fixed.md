@@ -1,1 +1,0 @@
-- Tests that copy the klatch binary and start the copy now wait out "Text file busy" on Linux, so a first `cargo test` there does not fail on that race (#3215).
