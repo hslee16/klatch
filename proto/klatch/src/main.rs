@@ -705,7 +705,8 @@ fn other_binary_line() -> Option<String> {
 }
 
 fn run_cli(cli: Cli) -> Result<()> {
-    match cli.cmd {
+    let Cli { cmd, who, socket } = cli;
+    match cmd {
         Cmd::Init {
             scope,
             board,
@@ -767,16 +768,16 @@ fn run_cli(cli: Cli) -> Result<()> {
             ),
             uninstall,
             force,
-            codex: cli.who.codex,
-            channel: channel.map(|scope| init::channel::Request {
-                scope,
-                name,
-                print,
-                interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
-                claude: init::channel::find_on_path("claude", std::env::var_os("PATH").as_deref()),
-                klatch_home: std::env::var_os("KLATCH_HOME").map(PathBuf::from),
-            }),
+            codex: who.codex,
+            channel: channel.map(|scope| channel_request(scope, name, print)),
         }),
+        cmd => run_command(cmd, &who, socket),
+    }
+}
+
+/// Every command but `init`.
+fn run_command(cmd: Cmd, who: &WhoFlags, socket: Option<PathBuf>) -> Result<()> {
+    match cmd {
         Cmd::Consent {
             name,
             value,
@@ -789,19 +790,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             yes,
         }),
         Cmd::Sessions { all } => run_sessions(all),
-        Cmd::Seat { cmd } => match cmd {
-            SeatCmd::Claim {
-                name,
-                takeover,
-                session,
-            } => klatch::member::seat::run_claim(&name, takeover, session),
-            SeatCmd::Spawn { name, kind } => {
-                klatch::member::seat_dynamic::run_spawn(&cli.who.who(), &name, &kind)
-            }
-            SeatCmd::Release { name } => {
-                klatch::member::seat_dynamic::run_release(&cli.who.who(), &name)
-            }
-        },
+        Cmd::Seat { cmd } => run_seat(cmd, who),
         Cmd::Doctor => run_doctor(),
         Cmd::CredentialEnd { warn_from } => worker::run_credential_end(warn_from),
         Cmd::EnsureReceivers {
@@ -823,7 +812,10 @@ fn run_cli(cli: Cli) -> Result<()> {
             subagent: _,
             team,
             no_goal,
-        } => run_convention(name.as_deref(), room.as_deref(), compact, team, no_goal),
+        } => {
+            let brief = Brief::of(compact, team, no_goal);
+            run_convention(name.as_deref(), room.as_deref(), brief)
+        }
         Cmd::Admin { cmd } => admin::run(cmd),
         Cmd::Worker { cmd } => worker::run(cmd),
         Cmd::Anchor { cmd } => anchor::run(cmd),
@@ -839,11 +831,41 @@ fn run_cli(cli: Cli) -> Result<()> {
             only,
             json,
             ..
-        }) => commands::stats_scope::run(cli.socket, only.as_deref(), json),
-        cmd => match klatch::gateway_cli::socket_path(cli.socket) {
+        }) => commands::stats_scope::run(socket, only.as_deref(), json),
+        cmd => match klatch::gateway_cli::socket_path(socket) {
             Some(socket) => commands::over_gateway::run(&socket, cmd),
-            None => run_as_member(&cli.who, cmd),
+            None => run_as_member(who, cmd),
         },
+    }
+}
+
+/// The channel registration `klatch init --channel` asks for.
+fn channel_request(
+    scope: Option<init::channel::McpScope>,
+    name: Option<String>,
+    print: bool,
+) -> init::channel::Request {
+    init::channel::Request {
+        scope,
+        name,
+        print,
+        interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+        claude: init::channel::find_on_path("claude", std::env::var_os("PATH").as_deref()),
+        klatch_home: std::env::var_os("KLATCH_HOME").map(PathBuf::from),
+    }
+}
+
+fn run_seat(cmd: SeatCmd, who: &WhoFlags) -> Result<()> {
+    match cmd {
+        SeatCmd::Claim {
+            name,
+            takeover,
+            session,
+        } => klatch::member::seat::run_claim(&name, takeover, session),
+        SeatCmd::Spawn { name, kind } => {
+            klatch::member::seat_dynamic::run_spawn(&who.who(), &name, &kind)
+        }
+        SeatCmd::Release { name } => klatch::member::seat_dynamic::run_release(&who.who(), &name),
     }
 }
 
@@ -857,14 +879,28 @@ fn wake_is_on() -> bool {
     refusal.is_none()
 }
 
+/// Which text `klatch convention` prints.
+enum Brief {
+    Subagent,
+    Compact,
+    Team,
+    TeamNoGoal,
+}
+
+impl Brief {
+    /// `--team` wins over `--compact`; `--no-goal` counts only with `--team`.
+    fn of(compact: bool, team: bool, no_goal: bool) -> Self {
+        match (team, no_goal, compact) {
+            (true, true, _) => Self::TeamNoGoal,
+            (true, false, _) => Self::Team,
+            (false, _, true) => Self::Compact,
+            (false, _, false) => Self::Subagent,
+        }
+    }
+}
+
 /// `klatch convention`: the brief for a child agent, with this binary's own path.
-fn run_convention(
-    name: Option<&str>,
-    room: Option<&str>,
-    compact: bool,
-    team: bool,
-    no_goal: bool,
-) -> Result<()> {
+fn run_convention(name: Option<&str>, room: Option<&str>, brief: Brief) -> Result<()> {
     if let Some(n) = name.filter(|n| !klatch::domain::valid_name(n)) {
         bail!(
             "the name '{}' is not a member name (1 to 40 letters, digits, - _ .)",
@@ -879,17 +915,14 @@ fn run_convention(
     }
     let bin = klatch::domain::model_bin_here()?;
     let team_room = room.unwrap_or(commands::DEFAULT_ROOM);
-    let text = if team && no_goal {
-        klatch::domain::team_launch_convention(&bin, team_room)
-    } else if team {
-        klatch::domain::team_convention(&bin, team_room)
-    } else if compact {
-        klatch::domain::compact_brief(&bin, name, room)
-    } else {
-        klatch::domain::subagent_brief(&bin, name, room)
+    let text = match brief {
+        Brief::TeamNoGoal => klatch::domain::team_launch_convention(&bin, team_room),
+        Brief::Team => klatch::domain::team_convention(&bin, team_room),
+        Brief::Compact => klatch::domain::compact_brief(&bin, name, room),
+        Brief::Subagent => klatch::domain::subagent_brief(&bin, name, room),
     };
     print!("{text}");
-    if !compact && !team {
+    if matches!(brief, Brief::Subagent) {
         // stderr, so the reminder is not part of what the parent pastes (#3055)
         eprintln!("{}", klatch::domain::PART_BRIEF_REMINDER);
     }
@@ -1394,7 +1427,7 @@ mod echo_tests {
         for (name, room) in [(Some(h), None), (None, Some(h))] {
             let e = format!(
                 "{:#}",
-                super::run_convention(name, room, false, false, false).unwrap_err()
+                super::run_convention(name, room, super::Brief::Subagent).unwrap_err()
             );
             assert!(e.contains("\\u{1b}"), "{e}");
             assert!(

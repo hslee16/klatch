@@ -123,7 +123,7 @@ if grep -qF '"CARGO_TARGET_${host}_RUNNER=$tree/proto/scripts/mem-guard"' "$muta
 
 # two stages (#3464): the module's own tests first, then only the survivors against every test
 got="$("$mutants" --filters custody 2>&1 | tr '\n' ' ') / $("$mutants" --filters keys 2>&1 | tr '\n' ' ')"
-if [ "$got" = 'custody identity label_recovery label_rotation  / keys ' ]; then ok "--filters names the module's tests"; else bad "--filters: $got"; fi
+if [ "$got" = 'custody identity settle label_recovery label_rotation  / keys ' ]; then ok "--filters names the module's tests"; else bad "--filters: $got"; fi
 two="$here/mutants-two-stage"
 # stands in for cargo mutants: it rotates mutants.out as cargo mutants does and records its arguments
 cat > "$tmp/fake-mutants" << 'EOF'
