@@ -93,6 +93,7 @@ mod checks;
 mod claims;
 mod machine_checkpoint;
 mod machine_status;
+mod overlap;
 mod passive_claim;
 mod presence;
 mod priority;

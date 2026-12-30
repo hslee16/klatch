@@ -54,6 +54,8 @@ mod machine_status;
 mod model_bin_wiring;
 #[path = "../no_hooks_pointer.rs"]
 mod no_hooks_pointer;
+#[path = "../overlap_notice.rs"]
+mod overlap_notice;
 #[path = "../passive_claims.rs"]
 mod passive_claims;
 #[path = "../pr_line_hint.rs"]

@@ -9,6 +9,20 @@ pub trait ClaimStore {
     /// claims in the same scope or in the shared scope `*`, and a shared claim conflicts with every scope (DESIGN
     /// section 27).
     fn claim(&self, request: &ClaimRequest, now: i64) -> Result<()>;
+    /// Keep the holder's private `overlap:` note (#3062): `ids` is the room, the holder and the member that tried,
+    /// `claim` the holder's path and when it was taken.
+    fn note_overlap(&self, _ids: (&str, &str, &str), _claim: (&str, i64), _now: i64) -> Result<()> {
+        Ok(())
+    }
+    /// The `(claimer, path)` notes `holder` has not been told in `room`, each marked told.
+    fn take_overlaps(
+        &self,
+        _room: &str,
+        _holder: &str,
+        _now: i64,
+    ) -> Result<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
 
     /// Take a passive claim (#1401): like `claim`, but a refusal is a value, not an error, and it records no wait (the
     /// member already edited the file and waits for nothing, so it must not look like a deadlock to anyone), and a store

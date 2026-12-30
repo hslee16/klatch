@@ -326,6 +326,8 @@ impl SqliteStore {
             },
         );
         self.open_claim_conflict(ClaimKey::new(req.room, req.owner, req.path), req.now);
+        let ids = (req.room, blocker.owner.as_str(), req.owner);
+        self.do_note_overlap(ids, (&blocker.path, blocker.since), req.now)?;
         Ok(Error::Conflict {
             path: blocker.path.clone(),
             owner: blocker.owner.clone(),
@@ -538,6 +540,8 @@ impl SqliteStore {
             let held = self.live_claims(attempt.room)?;
             if let Some(b) = held.iter().find(|h| refuses(h, &attempt)) {
                 self.record_claim_event(now, &passive("passive_refused", 0));
+                let ids = (attempt.room, b.owner.as_str(), attempt.owner);
+                self.do_note_overlap(ids, (&b.path, b.since), now)?;
                 return Ok(PassiveTaken::Refused {
                     owner: b.owner.clone(),
                     path: b.path.clone(),

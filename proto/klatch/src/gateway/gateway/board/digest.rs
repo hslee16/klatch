@@ -218,6 +218,7 @@ impl<S: Store> Gateway<S> {
         // the end-of-ladder line for a message the caller sent and the still unread line for one sent to it (#2769); each
         // is said once, so it is added after the fingerprint gate above, and tracking never fails a hook
         asks_notes.extend(self.delivery_lines(&room, &who.member).unwrap_or_default());
+        asks_notes.extend(self.overlap_lines(&room, &who.member));
         let crossings = self.crossing_notices(&room, &who.member)?;
         let unowned_prs = if backlog {
             let mut prs = self.open_prs_of(&room, now)?;

@@ -49,6 +49,12 @@ fn is_room_wide(path: &str) -> bool {
         || crate::domain::is_merge_claim(path)
 }
 
+/// Whether a claim names a path, so two members on it are working on the same files: not a room-wide name (`ask:`,
+/// `ticket:`, the merge claim) and not another reserved word such as `role:steward` (#3062).
+pub fn names_a_path(path: &str) -> bool {
+    !is_room_wide(path) && (path.contains('/') || !path.contains(':'))
+}
+
 /// The scope a claim is stored under: shared for an explicit `--shared`, for room-wide names (`ask:<N>`) and for work
 /// item names (`ticket:<N>`, #632), otherwise the member's own scope (empty when it has none).
 pub fn claim_scope(path: &str, shared: bool, member_scope: Option<&str>) -> String {

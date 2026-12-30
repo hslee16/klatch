@@ -9,7 +9,8 @@
 
 use super::*;
 use klatch::domain::{
-    EDIT_TOOLS, PASSIVE_REASON, PassiveOutcome, pre_edit_refusal_line, pre_edit_warning,
+    EDIT_TOOLS, PASSIVE_REASON, PassiveOutcome, pre_edit_holders, pre_edit_refusal_line,
+    pre_edit_warning,
 };
 
 /// Every claim another member holds in every room this member can read, at its real place: a passive claim names a
@@ -102,8 +103,15 @@ pub(super) fn pre_edit(ctx: &Ctx, claims: bool) -> Result<()> {
     };
     // Nothing is held by someone else: cover the path before the edit. A warning is never replaced by the claim's
     // outcome and takes no claim (a refused claim would only record a wait), so the claim is tried only without one.
-    let line = pre_edit_warning(&spellings(&call), &held, &who)
-        .or_else(|| claims.then(|| claim_first(t, input)).flatten());
+    let targets = spellings(&call);
+    let warning = pre_edit_warning(&targets, &held, &who);
+    if warning.is_some() {
+        // the holders are told at their next turn (#3062); a failure never touches the tool call
+        for h in pre_edit_holders(&targets, &held, &who) {
+            let _ = t.note_overlap(&h.room, &h.claim.owner, h.claim.since);
+        }
+    }
+    let line = warning.or_else(|| claims.then(|| claim_first(t, input)).flatten());
     if let Some(line) = line {
         // the line goes into the context, so it counts toward the session's bytes (#1406)
         let _ = t.record_hook_run("PreToolUse", line.len());

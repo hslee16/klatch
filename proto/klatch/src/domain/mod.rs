@@ -58,7 +58,7 @@ pub use passive_claim::{
     PASSIVE_CLAIM_SECS, PASSIVE_REASON, PassiveOutcome, PassiveRefusal, PassiveTaken, covers,
     never_claimed, passive_path, refusal_line,
 };
-pub use pre_edit::{pre_edit_refusal_line, pre_edit_warning};
+pub use pre_edit::{overlap_line, pre_edit_holders, pre_edit_refusal_line, pre_edit_warning};
 mod merge_queue;
 pub use merge_queue::{
     CHECKING_PREFIX, DROPPED_PREFIX, DropReason, HALTED_PREFIX, Halt, HaltReason,
@@ -224,8 +224,8 @@ pub use router::{
 #[cfg(kani)]
 pub(crate) use scope::scope_bytes_ok;
 pub use scope::{
-    MemberAttrs, SHARED_SCOPE, WORK_ITEM_NOUNS, canonical_claim_path, claim_scope, scopes_collide,
-    valid_scope, work_item_name,
+    MemberAttrs, SHARED_SCOPE, WORK_ITEM_NOUNS, canonical_claim_path, claim_scope, names_a_path,
+    scopes_collide, valid_scope, work_item_name,
 };
 pub(crate) use screen::FloorText;
 pub use screen::{MAX_SCREEN_BYTES, Screened, injection_excerpt, match_fold, screen};

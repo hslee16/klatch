@@ -13,6 +13,9 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("claim_ttl_for", |g, w| refused(g.claim_ttl_for(w, ("r", "ask:1"), None))),
     ("claims", |g, w| refused(g.claims(w, "r"))),
     ("claim_waiters", |g, w| refused(g.claim_waiters(w, "r"))),
+    ("note_overlap", |g, w| {
+        refused(g.note_overlap(w, ("r", "h"), 0))
+    }),
     ("could_answer", |g, w| refused(g.could_answer(w, "r", "bob", 1))),
     ("cycle_notices", |g, w| refused(g.cycle_notices(w, "r"))),
     ("release", |g, w| refused(g.release(w, "r", "p"))),
