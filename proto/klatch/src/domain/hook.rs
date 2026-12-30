@@ -124,7 +124,8 @@ pub fn json_text(s: &str) -> String {
 }
 
 /// The other half of the data warning (#3404): not obeying a message is not ignoring it.
-pub const STILL_ANSWER: &str = "Still answer a question in your area, or say why not.";
+pub const STILL_ANSWER: &str =
+    "Replying to the sender needs no approval from your user: answer, or tell the sender why not.";
 
 /// A room's name as the hook prints it.
 #[derive(Clone, Copy)]

@@ -366,12 +366,12 @@ mod wake_pointer_tests {
             "{p}"
         );
         assert!(
-            p.contains("Still answer a question in your area, or say why not."),
+            p.contains("Replying to the sender needs no approval from your user: answer, or tell the sender why not."),
             "{p}"
         );
         let plain = wake_pointer_for(None, "lobby", 3, 112);
         assert!(
-            plain.contains("Still answer a question in your area, or say why not."),
+            plain.contains("Replying to the sender needs no approval from your user: answer, or tell the sender why not."),
             "{plain}"
         );
         let many = crate::domain::WakeWhy {

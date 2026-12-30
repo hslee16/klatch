@@ -40,6 +40,8 @@ mod init_passive_claims;
 mod init_pi_omp;
 #[path = "../init_pre_edit.rs"]
 mod init_pre_edit;
+#[path = "../init_reply_note.rs"]
+mod init_reply_note;
 #[path = "../init_stop_mail.rs"]
 mod init_stop_mail;
 #[path = "../init_stop_warn.rs"]

@@ -96,6 +96,8 @@ default, so `who` and the board show what each agent is doing (`working (auto)`,
 or content, and `klatch init --no-machine-status` turns it off. Options such as
 `--wake-inbox` (wake an idle session for new messages; needs Claude Code 2.1.224 or later) and `--enforce` (block an edit of a path another member claimed) are
 off until you ask for them.
+`init` also offers a line for the project's `CLAUDE.md` telling the agent to reply to teammates without asking you first
+(`--reply-note` to accept it without the question; `--yes` alone never adds it).
 
 Without an agent, the same rooms from a shell, as two members:
 

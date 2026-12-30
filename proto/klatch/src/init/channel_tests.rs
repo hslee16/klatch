@@ -23,6 +23,7 @@ fn opts(channel: Request) -> Options {
         machine_status: Switch::Keep,
         stop_warn: Switch::Keep,
         stop_mail: Switch::Keep,
+        reply_note: Switch::Keep,
         pre_edit_warn: Switch::Keep,
         pre_edit_claims: Switch::Keep,
         ensure_receivers: Ensure::Keep,
