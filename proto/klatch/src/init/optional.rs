@@ -34,6 +34,20 @@ pub(super) fn is_wake_inbox(hook: &Value) -> bool {
         .is_some_and(|c| c.contains("klatch") && c.contains(" --discover wake --inbox"))
 }
 
+/// Whether any event of these settings holds the inbox wake hook.
+pub(super) fn has_wake_inbox_hook(settings: &Value) -> bool {
+    let events = settings.get("hooks").and_then(Value::as_object);
+    events.is_some_and(|events| {
+        events
+            .values()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(|entry| entry.get("hooks").and_then(Value::as_array))
+            .flatten()
+            .any(is_wake_inbox)
+    })
+}
+
 /// No `asyncRewake` and no timeout: the watcher ends with its session, and Claude Code delivers the pointer itself.
 pub(super) fn wake_inbox_entry(bin: &str) -> Result<Value, String> {
     check_bin_path(bin)?;

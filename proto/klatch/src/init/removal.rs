@@ -88,7 +88,8 @@ pub(crate) fn remove_from(
             serde_json::to_string_pretty(&old)?,
             serde_json::to_string_pretty(&new)?,
         );
-        write!(io.out, "{}", settings_diff(&old, &new))?;
+        let colour = io.fancy && crate::init::colour();
+        write!(io.out, "{}", paint_diff(&settings_diff(&old, &new), colour))?;
         if !yes
             && !io.ask(
                 &format!("Remove klatch's hooks from {}?", shown_path(&path)),

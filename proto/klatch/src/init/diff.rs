@@ -92,7 +92,9 @@ fn hooks_lines(lines: &[&str]) -> Vec<bool> {
 fn hide_value(line: &str) -> String {
     let trimmed = line.trim_start();
     let indent = &line[..line.len() - trimmed.len()];
-    if trimmed.chars().all(|c| "{}[],".contains(c)) {
+    // a line that only opens or closes a block holds no value to hide
+    let opens = trimmed.ends_with(": {") || trimmed.ends_with(": [");
+    if opens || trimmed.chars().all(|c| "{}[],:".contains(c)) {
         return line.to_string();
     }
     match trimmed.strip_prefix('"').and_then(|t| t.split_once("\":")) {
@@ -101,12 +103,40 @@ fn hide_value(line: &str) -> String {
     }
 }
 
+/// A line klatch writes outside `hooks`: the seat name (#3481). Shown when added, so the person sees what they are
+/// asked to pin; a removed one is theirs and stays hidden.
+fn klatch_writes(line: &str) -> bool {
+    line.trim_start().starts_with("\"KLATCH_NAME\":")
+}
+
+/// `diff` with added lines green and removed lines red, when `colour`.
+pub fn paint_diff(diff: &str, colour: bool) -> String {
+    if !colour {
+        return diff.to_string();
+    }
+    diff.lines()
+        .map(|l| match l.chars().next() {
+            Some('+') => format!("\x1b[32m{l}\x1b[0m\n"),
+            Some('-') => format!("\x1b[31m{l}\x1b[0m\n"),
+            _ => format!("{l}\n"),
+        })
+        .collect()
+}
+
 /// The diff of two pretty-printed settings files that is safe to print (#2358): only changed lines, a few lines of
 /// `hooks` context around them, and never an unchanged line outside `hooks` (an `env` block may hold tokens). A
 /// changed line outside `hooks` shows its key and `(value hidden)`.
 pub fn settings_diff(old: &str, new: &str) -> String {
-    let a: Vec<&str> = old.lines().collect();
-    let b: Vec<&str> = new.lines().collect();
+    // lines are compared without their last comma: gaining or losing one before a neighbour is not a change (#3481)
+    let (old_lines, new_lines): (Vec<&str>, Vec<&str>) =
+        (old.lines().collect(), new.lines().collect());
+    let bare = |l: &&'_ str| -> String { l.trim_end_matches(',').to_string() };
+    let (a_bare, b_bare): (Vec<String>, Vec<String>) = (
+        old_lines.iter().map(bare).collect(),
+        new_lines.iter().map(bare).collect(),
+    );
+    let a: Vec<&str> = a_bare.iter().map(String::as_str).collect();
+    let b: Vec<&str> = b_bare.iter().map(String::as_str).collect();
     let (in_a, in_b) = (hooks_lines(&a), hooks_lines(&b));
     let lcs = lcs_table(&a, &b);
     // (marker, text, may be shown as context)
@@ -115,24 +145,24 @@ pub fn settings_diff(old: &str, new: &str) -> String {
     while i < a.len() || j < b.len() {
         match next_step(&a, &b, &lcs, (i, j)) {
             Step::Same => {
-                rows.push((' ', a[i].to_string(), in_a[i] && in_b[j]));
+                rows.push((' ', new_lines[j].to_string(), in_a[i] && in_b[j]));
                 i += 1;
                 j += 1;
             }
             Step::Add => {
-                let t = if in_b[j] {
-                    b[j].to_string()
+                let t = if in_b[j] || klatch_writes(b[j]) {
+                    new_lines[j].to_string()
                 } else {
-                    hide_value(b[j])
+                    hide_value(new_lines[j])
                 };
                 rows.push(('+', t, false));
                 j += 1;
             }
             Step::Remove => {
                 let t = if in_a[i] {
-                    a[i].to_string()
+                    old_lines[i].to_string()
                 } else {
-                    hide_value(a[i])
+                    hide_value(old_lines[i])
                 };
                 rows.push(('-', t, false));
                 i += 1;

@@ -78,6 +78,7 @@ fn go(o: &Options, project: &Path, answers: &str) -> (String, anyhow::Result<()>
         &mut Io {
             input: &mut input,
             out: &mut out,
+            fancy: false,
         },
         &places,
     );

@@ -89,7 +89,7 @@ fn init_writes_no_join_only_when_asked_and_asks_about_the_lobby() {
     let i = Setup::new();
     let o = i.init(&["--scope", "project", "--board", "elsewhere"], "n\ny\ny\n");
     assert!(
-        out(&o).contains("lobby automatically"),
+        out(&o).contains("Add each new session to the lobby?"),
         "no lobby question: {}",
         out(&o)
     );

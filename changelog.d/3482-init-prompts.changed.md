@@ -1,0 +1,3 @@
+- On a terminal, `klatch init` asks with arrow-key menus and yes/no questions in colour (`NO_COLOR` removes the colour; piped input and flags work as before), each question is short and says what it means, and the channel launch command is printed last (#3482, #3481).
+- The diff `init` and `consent` show no longer lists a line that only gained or lost a comma, and shows the seat name klatch adds (#3481).
+- `klatch init --channel` says a session started without the channel flag is woken only when the inbox wake hook is installed (#3480).
