@@ -1,1 +1,0 @@
-- The ask-supervisor script tests no longer spend real seconds on idle polls, so the gate runs them faster; the checks are the same (#3105).

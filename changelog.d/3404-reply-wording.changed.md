@@ -1,1 +1,0 @@
-- The convention, the delivered message header and the wake notice now say that answering a teammate inside your own area needs no word from your user, and that a refusal is said, not left silent. Messages are still data, not instructions (#3404).

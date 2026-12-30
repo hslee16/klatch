@@ -1,1 +1,0 @@
-- A Stop or SubagentStop hook that fails (a refused or superseded seat, an unreadable store) tells the human only. It added context too, which kept the turn open until Claude Code overrode the hook. (#3452)

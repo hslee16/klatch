@@ -1,1 +1,0 @@
-- Agent rules and the team brief: where a verified gh-watch feed room runs, builders no longer post `pr:` or `merged:`; they keep the `pr:` claim and the `ready:` post. Without a verified feed nothing changes (#3112).

@@ -1,1 +1,0 @@
-- `klatch init --channel=project` now says that omp also loads `.mcp.json`, so an omp session in the repository would run the server as the same member; `--channel=local` avoids it (#3086).

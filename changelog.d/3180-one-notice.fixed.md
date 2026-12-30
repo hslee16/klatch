@@ -1,1 +1,0 @@
-- Two channel servers of one member no longer both push the same unread notice: only the one that records it first does (#3180).

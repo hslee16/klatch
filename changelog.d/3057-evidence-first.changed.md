@@ -1,1 +1,0 @@
-- Convention v7: every member is now told to put facts first and advice last, posting it with `klatch fact`; a few other sentences are shorter so the brief and the session start stay within their size caps (#3057).

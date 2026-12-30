@@ -1,1 +1,0 @@
-- A keyless worker (`KLATCH_SOCKET`) can run `klatch status` through the gateway, as the convention text tells it to, so a team worker can mark itself done or available (#3040).

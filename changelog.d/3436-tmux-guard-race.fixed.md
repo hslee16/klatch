@@ -1,1 +1,0 @@
-- The two tmux gate experiments no longer start their session before it is guarded, so killing the driver at that moment leaves nothing behind. This made the nightly gate fail (#3436).

@@ -1,1 +1,0 @@
-- The Pi and omp extension asks klatch nothing and starts no idle watcher for a turn end or compaction that fires after a quit; tests show a successor reads the checkpoint a compaction wrote (#3079).

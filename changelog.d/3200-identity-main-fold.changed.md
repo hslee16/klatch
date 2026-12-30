@@ -1,1 +1,0 @@
-- Code health: `member/identity.rs` (seat settling moved to `member/identity/settle.rs`), `main.rs` and the screen fold tests are refactored without behaviour or wording change (#3200).
