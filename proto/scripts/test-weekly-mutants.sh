@@ -93,6 +93,12 @@ report skipped true false "$tmp/none"
 if wrote "covered: $big" && ! wrote comments; then ok "a week with no change moves the mark without a comment"; else bad "quiet week: $(tr '\0' ' ' < "$tmp/calls")"; fi
 report success false true "$res"
 if wrote comments && ! wrote "covered:"; then ok "a run by hand over its own range leaves the mark"; else bad "hand run: $(tr '\0' ' ' < "$tmp/calls")"; fi
+printf 'klatch/src/keys/mod.rs:9:9: replace z with w\n' > "$res/linux-mutants-out-1/unchecked.txt"
+report success true true "$res"
+if wrote 'unchecked 1' && wrote 'replace z with w' && wrote 'Not checked against every test' && ! wrote "covered: $big"; then
+  ok "a survivor the last stage could not check is listed and holds the mark"; else bad "unchecked: $(tr '\0' ' ' < "$tmp/calls")"; fi
+rm "$res/linux-mutants-out-1/unchecked.txt"
+if grep -q 'every_test: true' "$workflow"; then ok "the weekly run reruns survivors against every test"; else bad "no every_test in the weekly run"; fi
 : > "$tmp/issues"
 report failure true true "$tmp/none"
 if wrote 'title=Weekly mutation run' && wrote "covered: $old"; then ok "a first run that fails opens the ticket with the old start, so nothing is lost"; else bad "first failure: $(tr '\0' ' ' < "$tmp/calls")"; fi

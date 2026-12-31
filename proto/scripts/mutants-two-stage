@@ -3,6 +3,9 @@
 #
 #   mutants-two-stage FILTERS OUT -- cargo mutants ...   FILTERS: comma separated test name filters; OUT: the -o directory
 #   mutants-two-stage --merge OUT                        add the first stage's results again (after a killed run)
+# --every-test, before either, adds a last stage (#3488, for the weekly run): what survives stage two runs once more against
+# every test of the package (no --cargo-test-arg). unchecked.txt lists what that stage did not finish: timed out, cut off
+# or failed. missed.txt then holds only what survived every test.
 #
 # Stage one runs each mutant against the module's own tests only, so most are caught without the slow unrelated tests.
 # Stage two runs every mutant that was not caught (missed or timed out) against all the tests the command names, so the
@@ -79,14 +82,90 @@ def second_stage(cmd, survivors):
     return args
 
 
+SPLIT = "every-test"
+
+
+def write(path, names):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(x + "\n" for x in dict.fromkeys(names)))
+
+
+def split(out):
+    """Before the last stage: nothing that survived so far counts as a survivor until every test has run against it."""
+    new, old = os.path.join(out, "mutants.out"), os.path.join(out, "mutants.out.old")
+    if not os.path.isdir(new) or os.path.exists(os.path.join(new, SPLIT)):
+        return
+    names = lines(os.path.join(new, "missed.txt"))
+    # a second stage cut short: what the first missed and the second never reached
+    if os.path.exists(os.path.join(old, MARK)):
+        done = set(lines(os.path.join(new, "caught.txt")) + lines(os.path.join(new, "unviable.txt"))
+                   + lines(os.path.join(new, "timeout.txt")))
+        names += [x for x in lines(os.path.join(old, "missed.txt")) if x not in done]
+    write(os.path.join(new, "unchecked.txt"), names)
+    write(os.path.join(new, "missed.txt"), [])
+    write(os.path.join(new, SPLIT), [])
+
+
+def fold(out):
+    """Take what the last stage finished out of unchecked.txt. It may be run again."""
+    new, last = os.path.join(out, "mutants.out"), os.path.join(out, SPLIT, "mutants.out")
+    unchecked = lines(os.path.join(new, "unchecked.txt"))
+    for kind in ("caught", "unviable", "missed"):
+        found = [x for x in lines(os.path.join(last, kind + ".txt")) if x in unchecked]
+        if found:
+            path = os.path.join(new, kind + ".txt")
+            write(path, lines(path) + found)
+            unchecked = [x for x in unchecked if x not in found]
+    if os.path.isdir(new):
+        write(os.path.join(new, "unchecked.txt"), unchecked)
+
+
+def last_stage(cmd, out, rc):
+    split(out)
+    new = os.path.join(out, "mutants.out")
+    survivors = lines(os.path.join(new, "unchecked.txt"))
+    # a failed earlier stage keeps its status, and its survivors stay unchecked
+    if rc not in (0, 2, 3) or not survivors:
+        return rc
+    # in the checkout, where the whole suite is known to pass: a copied tree lacks files some tests read
+    args, rest = [], iter(second_stage(cmd, survivors))
+    for a in rest:
+        if a in ("--cargo-test-arg", "-o", "-j", "--jobs"):
+            next(rest, None)
+        elif not a.startswith(("--cargo-test-arg=", "--jobs=")) and a != "--in-place":
+            args.append(a)
+    args.append("--in-place")
+    into = os.path.join(out, SPLIT)
+    os.makedirs(into, exist_ok=True)
+    print("mutants: last stage, %d survivor(s) against every test of the package" % len(survivors), flush=True)
+    skip = [a for name in SKIP for a in ("--skip", name)]
+    last = subprocess.run(args + ["-o", into, "--", "--"] + skip).returncode
+    fold(out)
+    if last not in (0, 2, 3):
+        return last
+    if lines(os.path.join(new, "missed.txt")):
+        return 2
+    return 3 if lines(os.path.join(new, "timeout.txt")) or lines(os.path.join(new, "unchecked.txt")) else 0
+
+
 def main(argv):
+    every = argv[:1] == ["--every-test"] or argv[1:2] == ["--every-test"]
+    argv = [a for i, a in enumerate(argv) if not (i < 2 and a == "--every-test")]
     if len(argv) == 2 and argv[0] == "--merge":
         merge(argv[1])
+        if every:
+            split(argv[1])
+            fold(argv[1])
         return 0
     if len(argv) < 4 or argv[2] != "--" or not argv[0]:
         print("usage: mutants-two-stage FILTERS OUT -- cargo mutants ... | --merge OUT", file=sys.stderr)
         return 1
     filters, out, cmd = argv[0].split(","), argv[1], argv[3:]
+    rc = two_stages(filters, out, cmd)
+    return last_stage(cmd, out, rc) if every else rc
+
+
+def two_stages(filters, out, cmd):
     new = os.path.join(out, "mutants.out")
     print("mutants: stage 1, the tests named " + " ".join(filters), flush=True)
     # cargo test takes one name before its own "--" and any number after it
