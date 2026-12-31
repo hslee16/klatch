@@ -251,49 +251,6 @@ sleepers() {
 }
 sleepers_before="$(sleepers)"
 
-proto="$root/proto"
-step "fmt"                          no    "$proto" cargo fmt --all --check
-rust_step "clippy (warnings are errors)" no    "$proto" cargo clippy --workspace --all-targets --locked -- -D warnings
-# The CI step "the client feature and the bare build compile on their own" (#910): a module declared without its
-# #[cfg(feature = "cli")] builds under the default features and breaks only these two, so CI alone caught it.
-# then klatch-server with --features remote-listeners (#3264), which the script skips when nothing it builds changed
-# shellcheck disable=SC2016
-rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked && "$1"' bash "$here/../../release/run-remote-listeners.sh"
-# the optional real Jev transport (#871), in the bench since #3262, is behind a feature no default build compiles: lint
-# and test it here
-rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch-bench --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch-bench --features jev-http --lib --locked jev::'
-# The CI step "Unit and integration tests" runs cargo nextest and then the doctests (#1331). A machine without nextest
-# falls back to cargo test and says so (cargo install cargo-nextest --locked, or brew install cargo-nextest).
-workspace_tests() {
-  if cargo nextest --version > /dev/null 2>&1; then
-    cargo nextest run --workspace --locked ${tt_nextest[@]+"${tt_nextest[@]}"} && cargo test --workspace --doc --locked ${tt_cargo[@]+"${tt_cargo[@]}"}
-  else
-    cargo test --workspace --locked ${tt_cargo[@]+"${tt_cargo[@]}"}
-  fi
-}
-if ! cargo nextest --version > /dev/null 2>&1; then
-  echo "gate: cargo-nextest is not installed; the workspace tests run with cargo test (CI uses nextest; install it for the faster, same run)"
-fi
-rust_step "workspace tests"              hegel "$proto" workspace_tests
-# a credentialed worker runs this gate with KLATCH_IDENTITY_FILE set (#613); set a throwaway one on purpose and run
-# the suites that build their own homes, to prove they are immune to it
-# --workspace here and in the property step, not -p klatch: -p resolves other features and compiles klatch a second time (#3342)
-rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test --workspace --locked --test identity ${tt_cargo[@]+"${tt_cargo[@]}"}
-# cargo-deny reads the advisory database and the licence policy; a machine without it skips the step and says so
-if cargo deny --version > /dev/null 2>&1; then
-  rust_step "cargo deny"            no    "$proto" cargo deny --manifest-path Cargo.toml check
-else
-  n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-deny is not installed; CI runs it)\n' "$n" "$total" "cargo deny"; record_time "cargo deny" skipped 0
-fi
-# The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
-rust_step "test-clock build tests"       no    "$root" release/run-test-clock.sh
-# then the two properties that live in the lib, at the same case budget (#3240); "${@:2}" drops the "--" of tt_cargo
-# shellcheck disable=SC2016
-rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" bash -c 'cargo test --workspace --locked --test properties --test models --test crypto "$@" && cargo test --workspace --locked --lib -- "${@:2}" a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list' bash ${tt_cargo[@]+"${tt_cargo[@]}"}
-# Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
-# for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle
-rust_step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke
-# the repository's own scripts: the release number agrees everywhere, the installer, the README quickstart, shellcheck
 # check <command...>: one check of the step below (#1081). Its output is kept, not discarded: nothing is printed when it
 # passes (the step stays as quiet as before), and when it fails the command line and the last 40 lines of its stdout and
 # stderr are printed, so a failure that does not repeat still says which command it was. With GATE_LOG set to a file path,
@@ -348,6 +305,66 @@ check() {
   record_check "$rc" $((SECONDS - t0)) "$*"
   return "$rc"
 }
+proto="$root/proto"
+# #3498: the fragment format checks of release/cheap-checks.list run first, so a badly formed fragment costs seconds instead of a
+# whole gate run. Step 11 leaves these lines out, so each runs once here (CI runs the whole list as before). A list that cannot
+# be read is left to step 11, which fails on it (#2889).
+is_fragment_check() { case "$1" in *-fragments.sh\ check) return 0 ;; esac; return 1; }
+fragment_checks() {
+  local cmds line
+  # the test seams of step 11 replace the release checks: with one set and no list runner there is nothing to run here
+  [ -n "${GATE_CHEAP_LIST_RUNNER:-}" ] || [ -z "${GATE_REPO_CHECKS_RUNNER:-}${GATE_TOGETHER_RUNNER:-}" ] || return 0
+  cmds="$(cd "$root" && ${GATE_CHEAP_LIST_RUNNER:-release/run-cheap-checks.sh} --list 2> /dev/null)" || return 0
+  while IFS= read -r line; do
+    is_fragment_check "$line" || continue
+    # shellcheck disable=SC2086
+    (cd "$root" && check $line) || { echo; echo "FAILED before step 1: fragment format"; return 1; }
+  done <<< "$cmds"
+}
+fragment_checks || exit 1
+
+step "fmt"                          no    "$proto" cargo fmt --all --check
+rust_step "clippy (warnings are errors)" no    "$proto" cargo clippy --workspace --all-targets --locked -- -D warnings
+# The CI step "the client feature and the bare build compile on their own" (#910): a module declared without its
+# #[cfg(feature = "cli")] builds under the default features and breaks only these two, so CI alone caught it.
+# then klatch-server with --features remote-listeners (#3264), which the script skips when nothing it builds changed
+# shellcheck disable=SC2016
+rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked && "$1"' bash "$here/../../release/run-remote-listeners.sh"
+# the optional real Jev transport (#871), in the bench since #3262, is behind a feature no default build compiles: lint
+# and test it here
+rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch-bench --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch-bench --features jev-http --lib --locked jev::'
+# The CI step "Unit and integration tests" runs cargo nextest and then the doctests (#1331). A machine without nextest
+# falls back to cargo test and says so (cargo install cargo-nextest --locked, or brew install cargo-nextest).
+workspace_tests() {
+  if cargo nextest --version > /dev/null 2>&1; then
+    cargo nextest run --workspace --locked ${tt_nextest[@]+"${tt_nextest[@]}"} && cargo test --workspace --doc --locked ${tt_cargo[@]+"${tt_cargo[@]}"}
+  else
+    cargo test --workspace --locked ${tt_cargo[@]+"${tt_cargo[@]}"}
+  fi
+}
+if ! cargo nextest --version > /dev/null 2>&1; then
+  echo "gate: cargo-nextest is not installed; the workspace tests run with cargo test (CI uses nextest; install it for the faster, same run)"
+fi
+rust_step "workspace tests"              hegel "$proto" workspace_tests
+# a credentialed worker runs this gate with KLATCH_IDENTITY_FILE set (#613); set a throwaway one on purpose and run
+# the suites that build their own homes, to prove they are immune to it
+# --workspace here and in the property step, not -p klatch: -p resolves other features and compiles klatch a second time (#3342)
+rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test --workspace --locked --test identity ${tt_cargo[@]+"${tt_cargo[@]}"}
+# cargo-deny reads the advisory database and the licence policy; a machine without it skips the step and says so
+if cargo deny --version > /dev/null 2>&1; then
+  rust_step "cargo deny"            no    "$proto" cargo deny --manifest-path Cargo.toml check
+else
+  n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-deny is not installed; CI runs it)\n' "$n" "$total" "cargo deny"; record_time "cargo deny" skipped 0
+fi
+# The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
+rust_step "test-clock build tests"       no    "$root" release/run-test-clock.sh
+# then the two properties that live in the lib, at the same case budget (#3240); "${@:2}" drops the "--" of tt_cargo
+# shellcheck disable=SC2016
+rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" bash -c 'cargo test --workspace --locked --test properties --test models --test crypto "$@" && cargo test --workspace --locked --lib -- "${@:2}" a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list' bash ${tt_cargo[@]+"${tt_cargo[@]}"}
+# Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
+# for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle
+rust_step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke
+# the repository's own scripts: the release number agrees everywhere, the installer, the README quickstart, shellcheck
 # check_together A B: run two checks at the same time, each through `check` (watchdog, log, record), and return failure when
 # either failed (#3125). A and B are command lines (a function and its arguments, or a script). Each one's output is held and
 # printed after both have ended, so a failure shows its own last lines, not a mix. Only two at once: the load rule of #2629.
@@ -378,6 +395,7 @@ cheap_release_checks() {
   # #2629 still holds (two at once, the watchdog on each). An odd last line runs alone.
   local first=""
   while IFS= read -r line; do
+    is_fragment_check "$line" && continue # ran before step 1 (#3498)
     if [ -z "$first" ]; then first="$line"; continue; fi
     check_together "check $first" "check $line" || return 1
     first=""
