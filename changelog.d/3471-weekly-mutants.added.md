@@ -1,0 +1,1 @@
+- A weekly run now mutation-tests the security-module code merged since the last complete run, on free runners and never on pull requests; results go to one tracking ticket, "Weekly mutation run".

@@ -1,6 +1,6 @@
 name: Linux mutants
 
-# cargo-mutants on an ubuntu runner, started by hand. Two uses:
+# cargo-mutants on an ubuntu runner, started by hand or by weekly-mutants.yml (#3471). Two uses:
 #   gh workflow run linux-mutants.yml -f module=domain-security -f shards=8 -f max_parallel=2
 # runs a module of proto/scripts/mutants (the security modules; #2293, owner decision 2026-12-27), split into shards of
 # one job each, against the unit tests (the library's, and the binary's when the module has its files) with nextest. Its numbers are Linux numbers: label them so. A survivor
@@ -9,8 +9,8 @@ name: Linux mutants
 # lost takes its log with it, so watch the job while it runs.
 # Without `module` it does what it was made for:
 # cargo-mutants on keys::linux (proto/klatch/src/keys/linux.rs) on Linux (#1602 item 2; follows #723). That file is not
-# compiled on macOS, so its mutation survivors cannot be found on a developer laptop. Run by hand; it is not on pull
-# requests, has no schedule and no push trigger (the human's rule, 2026-11-14: CI stays lightweight; owner decision on
+# compiled on macOS, so its mutation survivors cannot be found on a developer laptop. It is not on pull
+# requests, has no schedule of its own and no push trigger (the human's rule, 2026-11-14: CI stays lightweight; owner decision on
 # #1602, 2026-12-03). It measures whether the tests would notice a change to the code; it proves nothing.
 # The result (mutants.out: missed.txt, caught.txt, unviable.txt, timeout.txt, outcomes.json, one diff per mutant) is
 # uploaded as the artifact linux-mutants-out and the survivors are listed in the job summary; a later builder pins each
@@ -55,6 +55,30 @@ on:
         default: ''
       max_parallel:
         description: 'With module: jobs of this run at one time (1 to 4), so pull request checks keep their runners'
+        type: string
+        default: '4'
+  # weekly-mutants.yml runs the changed-code mode this way (#3471); the inputs not listed keep their defaults there
+  workflow_call:
+    inputs:
+      file:
+        type: string
+        default: '**/src/keys/linux.rs'
+      tests:
+        type: string
+        default: 'keys::'
+      module:
+        type: string
+        default: ''
+      since:
+        type: string
+        default: ''
+      shards:
+        type: string
+        default: '4'
+      only:
+        type: string
+        default: ''
+      max_parallel:
         type: string
         default: '4'
 

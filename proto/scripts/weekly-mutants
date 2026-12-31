@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+# The weekly changed-code mutation run of .github/workflows/weekly-mutants.yml (#3471, owner decision 2026-12-30), tested
+# by proto/scripts/test-weekly-mutants.sh.
+#
+#   weekly-mutants range        which commits to mutate; writes base, head, run, move and shards to $GITHUB_OUTPUT
+#   weekly-mutants report DIR   put the result of the run (the artifacts downloaded under DIR) on the tracking ticket
+#
+# The state is one ticket, opened by the workflow itself: its body marks the last commit a complete run covered. A run
+# that failed, was cut short or never happened leaves the mark, so the next one starts there again. A ticket of the same
+# title by anyone else is ignored (the repository is public). Needs GH_REPO and a gh that is signed in; REST only.
+import json
+import os
+import re
+import subprocess
+import sys
+
+TITLE = "Weekly mutation run"
+AUTHOR = "github-actions[bot]"
+MARK = re.compile(r"<!-- covered: ([0-9a-f]{40}) -->")
+# past this many changed lines the run is split into the most jobs linux-mutants.yml allows
+BIG = 6000
+LISTED = 100
+
+
+def sh(*cmd):
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def repo_name():
+    name = os.environ.get("GH_REPO", "")
+    if not name:
+        sys.exit("weekly-mutants: GH_REPO must be owner/name")
+    return name
+
+
+def ticket():
+    jq = '.[] | select(has("pull_request") | not) | {number, title, state, body, login: .user.login}'
+    out = sh("gh", "api", "repos/%s/issues?state=all&creator=github-actions%%5Bbot%%5D&per_page=100" % repo_name(),
+             "--paginate", "--jq", jq)
+    for line in out.splitlines():
+        t = json.loads(line)
+        if t["title"] == TITLE and t["login"] == AUTHOR:
+            return t
+    return None
+
+
+def mark_of(t):
+    m = MARK.search((t or {}).get("body") or "")
+    return m.group(1) if m else None
+
+
+def commit(ref):
+    if ref.startswith("-"):
+        sys.exit("weekly-mutants: not a commit: " + ref)
+    try:
+        return sh("git", "rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    except subprocess.CalledProcessError:
+        sys.exit("weekly-mutants: not a commit: " + ref)
+
+
+def security_paths():
+    here = os.path.dirname(os.path.abspath(__file__))
+    globs = sh(os.path.join(here, "mutants"), "--globs", "security").splitlines()
+    return [":(glob)proto/klatch/" + g[len("**/"):] for g in globs]
+
+
+def find_range():
+    head = commit("HEAD")
+    since = os.environ.get("SINCE", "")
+    move = not since
+    if since:
+        base = commit(since)
+    else:
+        base = mark_of(ticket())
+        if base is None:
+            base = sh("git", "rev-list", "-1", "--first-parent", "--before=7 days ago", head) \
+                or sh("git", "rev-list", "--max-parents=0", head).splitlines()[0]
+        elif subprocess.run(["git", "merge-base", "--is-ancestor", base, head], capture_output=True).returncode:
+            sys.exit("weekly-mutants: the covered commit %s is not on this branch; give since by hand" % base)
+    stat = sh("git", "diff", "--numstat", base, head, "--", *security_paths())
+    changed = sum(int(n) for line in stat.splitlines() for n in line.split("\t")[:2] if n.isdigit())
+    result = {"base": base, "head": head, "run": "true" if stat else "false", "move": "true" if move else "false",
+              "shards": 20 if changed > BIG else 8}
+    print("weekly-mutants: %s..%s, %d changed line(s) in the security modules" % (base, head, changed))
+    with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a", encoding="utf-8") as f:
+        f.write("".join("%s=%s\n" % kv for kv in result.items()))
+
+
+def results(top):
+    found = {"caught": [], "missed": [], "unviable": [], "timeout": []}
+    for where, _, names in sorted(os.walk(top)):
+        for kind, into in found.items():
+            if kind + ".txt" in names:
+                with open(os.path.join(where, kind + ".txt"), encoding="utf-8") as f:
+                    into += [x for x in f.read().splitlines() if x]
+    return found
+
+
+def body(mark):
+    text = ("The weekly mutation run of the security modules (`.github/workflows/weekly-mutants.yml`, #3471) reports here\n"
+            "what merged since the last complete run, changed on Linux and checked against the unit tests. A survivor may\n"
+            "still be caught by an integration test, so check it on the whole suite before writing one. The workflow\n"
+            "writes this text; the mark below is where the next run starts.")
+    return text + ("\n\n<!-- covered: %s -->" % mark if mark else "")
+
+
+def comment(base, head, complete, found):
+    url = os.environ.get("RUN_URL", "")
+    if not base:
+        return "The weekly run could not start; nothing is marked as covered.\n\nRun: " + url
+    text = "Range `%s..%s`: " % (base[:10], head[:10])
+    text += ", ".join("%s %d" % (k, len(v)) for k, v in found.items()) + "."
+    if not complete:
+        text += ("\n\nThe run did not complete, so these counts are partial and nothing is marked as covered: the next run "
+                 "starts at `%s` again. To retry now, start the workflow by hand." % base[:10])
+    for kind, what in (("missed", "Survivors (every unit test still passed)"), ("timeout", "Timed out")):
+        lines = found[kind]
+        if lines:
+            more = "\n... and %d more, in the run's artifacts" % (len(lines) - LISTED) if len(lines) > LISTED else ""
+            text += "\n\n%s:\n\n```\n%s%s\n```" % (what, "\n".join(lines[:LISTED]).replace("```", ""), more)
+    return text + "\n\nRun: " + url
+
+
+def report(top):
+    base, head = os.environ.get("BASE", ""), os.environ.get("HEAD_SHA", "")
+    ran = os.environ.get("RAN", "")
+    complete = bool(base) and (ran == "false" or os.environ.get("RESULT") == "success")
+    move = bool(base) and os.environ.get("MOVE") == "true"
+    repo = repo_name()
+    t = ticket()
+    mark = head if move and complete else None
+    if t is None:
+        if not base:
+            print("weekly-mutants: no range and no ticket, nothing to report")
+            return
+        number = sh("gh", "api", "-X", "POST", "repos/%s/issues" % repo, "-f", "title=" + TITLE,
+                    "-f", "body=" + body(mark or (base if move else None)), "--jq", ".number")
+        state = "open"
+    else:
+        number, state = t["number"], t["state"]
+        if mark and mark != mark_of(t):
+            sh("gh", "api", "-X", "PATCH", "repos/%s/issues/%s" % (repo, number), "-f", "body=" + body(mark))
+    if ran == "false":
+        return
+    found = results(top)
+    sh("gh", "api", "-X", "POST", "repos/%s/issues/%s/comments" % (repo, number),
+       "-f", "body=" + comment(base, head, complete, found))
+    if state == "closed" and (found["missed"] or found["timeout"] or not complete):
+        sh("gh", "api", "-X", "PATCH", "repos/%s/issues/%s" % (repo, number), "-f", "state=open")
+
+
+def main(argv):
+    if argv == ["range"]:
+        find_range()
+    elif len(argv) == 2 and argv[0] == "report":
+        report(argv[1])
+    else:
+        sys.exit("usage: weekly-mutants range | report DIR")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

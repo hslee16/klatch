@@ -45,7 +45,7 @@ if [ -n "$left" ] && [ -z "$stale" ]; then ok "each file left out exists and say
 
 # the owner's rule: these runs are started by hand, never by a push, a pull request or a schedule
 triggers="$(sed -n '/^on:/,/^permissions:/p' "$workflow" | grep -E '^  [a-z_]+:' | tr -d ' :' | tr '\n' ' ')"
-if [ "$triggers" = "workflow_dispatch " ]; then ok "the workflow is started by hand only"; else bad "triggers: $triggers"; fi
+if [ "$triggers" = "workflow_dispatch workflow_call " ]; then ok "the workflow is started by hand or by another workflow"; else bad "triggers: $triggers"; fi
 if grep -q 'scripts/mutants --globs' "$workflow"; then ok "the workflow takes its files from the module table"; else bad "the workflow does not read the module table"; fi
 
 # a shard that loses its runner (#3444): each mutant is named as it starts, one shard can run alone, tests are bounded
@@ -225,7 +225,8 @@ if grep -q 'where=(--in-place)' <<< "$step" && grep -q 'where=(-j 2)' <<< "$step
   bad "the workflow does not run two copies with the repository beside them"; fi
 # a module run is split by default, and leaves runners for the pull request checks
 dflt() { sed -n "/^      $1:/,/default:/s/^ *default: '\([0-9]*\)'.*/\1/p" "$workflow"; }
-if [ "$(dflt shards)" = 4 ] && [ "$(dflt max_parallel)" = 4 ]; then
+# the inputs are declared twice, by hand and for a calling workflow; both say the same
+if [ "$(dflt shards | xargs)" = "4 4" ] && [ "$(dflt max_parallel | xargs)" = "4 4" ]; then
   ok "a module run defaults to four shards at once"; else bad "defaults: shards $(dflt shards) parallel $(dflt max_parallel)"; fi
 
 # changed-code mode: only the mutants of code changed since a commit (cargo mutants --in-diff)

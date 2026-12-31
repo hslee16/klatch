@@ -20,6 +20,7 @@ proto/scripts/test-prune-worktrees.sh
 proto/scripts/merge-if-green
 proto/scripts/test-merge-if-green.sh
 proto/scripts/test-mutants.sh
+proto/scripts/test-weekly-mutants.sh
 proto/scripts/install-git-hook
 proto/scripts/test-scripts.sh
 proto/scripts/team
