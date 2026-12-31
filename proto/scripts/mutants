@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# cargo-mutants on the security modules (#407, DESIGN item 84, decided in #402 item 66). By hand only, before a release:
-# not run by CI, the gate or any pull request. One-time setup:
+# cargo-mutants on the security modules (#407, DESIGN item 84, decided in #402 item 66). On a laptop by hand, before a
+# release; CI runs it weekly over the changed code (weekly-mutants.yml, #3471), never the gate or a pull request. One-time setup:
 #
 #   cargo install cargo-mutants --locked
 #
@@ -21,7 +21,7 @@
 #
 # One module at a time per copy (cargo-mutants cannot run --in-place with --jobs, and each copy needs 1 to 2 GB of disk);
 # to use more cores start another run with a different MUTANTS_SLOT.
-# Modules: see the module table below (gateway-policy, domain-security, gateway-claims, keys, custody, store-crypto, store-claims, archive). A full run is long (hundreds of mutants, each
+# Modules: see the module table below (gateway-policy, domain-security, gateway-claims, keys, custody, store-crypto, store-claims, archive; security is all of them). A full run is long (hundreds of mutants, each
 # one a build and a test run), so run one module at a time, under nohup for the long ones:
 #
 #   nohup proto/scripts/mutants domain > /dev/null 2>&1 &     # then: proto/scripts/mutants --summary domain
@@ -57,6 +57,8 @@ module_files() {
     store-crypto) echo "src/store/encrypt.rs src/store/sqlite/seal.rs src/store/sqlite/connect.rs" ;;
     store-claims) echo "src/store/sqlite/claims.rs src/store/sqlite/leases.rs src/store/sqlite/credentials.rs src/store/area/claims.rs src/store/area/credentials.rs src/store/sqlite/api/claims.rs src/store/sqlite/api/credentials.rs src/store/sqlite/claim_chain.rs src/store/sqlite/stats_credentials.rs" ;;
     archive) echo "src/admin/archive.rs src/admin/keys.rs src/store/sqlite/archive.rs src/store/sqlite/backup.rs src/store/sqlite/integrity.rs src/store/sqlite/archive_keys.rs" ;;
+    # every module, for the weekly changed-code run (weekly-mutants.yml, #3471)
+    security) for m in $modules; do module_files "$m"; done | tr ' ' '\n' | awk '!seen[$0]++' | paste -sd' ' - ;;
     *) return 1 ;;
   esac
 }

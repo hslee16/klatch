@@ -1,0 +1,92 @@
+name: Weekly mutants
+
+# The changed-code mutation run, weekly (#3471, owner decision 2026-12-30): what merged to main in the security modules of
+# proto/scripts/mutants since the last complete run, on free runners, never on a push or a pull request. The range and the
+# report are proto/scripts/weekly-mutants; the run itself is linux-mutants.yml with since set. Results go to one ticket,
+# "Weekly mutation run", which also marks where the next run starts, so a failed or missed week is not lost. A week with no
+# change in those modules ends after the first job. By hand: the Actions tab, "Run workflow" (since and shards optional;
+# a since given by hand does not move the mark).
+on:
+  schedule:
+    # Saturdays 08:43 UTC (01:43 in Arizona), when few pull requests are waiting for runners
+    - cron: "43 8 * * 6"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'Mutate what changed since this commit instead of since the last complete run'
+        type: string
+        default: ''
+      shards:
+        description: 'Jobs to split the run into (1 to 20); empty chooses by the size of the change'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-mutants
+  cancel-in-progress: false
+
+jobs:
+  range:
+    # the ticket belongs to this repository; a fork may still start it by hand
+    if: github.event_name != 'schedule' || github.repository == 'hslee16/klatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      base: ${{ steps.range.outputs.base }}
+      head: ${{ steps.range.outputs.head }}
+      run: ${{ steps.range.outputs.run }}
+      move: ${{ steps.range.outputs.move }}
+      shards: ${{ steps.range.outputs.shards }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: range
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SINCE: ${{ inputs.since }}
+        run: proto/scripts/weekly-mutants range
+
+  mutants:
+    needs: range
+    if: needs.range.outputs.run == 'true'
+    uses: ./.github/workflows/linux-mutants.yml
+    with:
+      module: security
+      since: ${{ needs.range.outputs.base }}
+      shards: ${{ inputs.shards || needs.range.outputs.shards }}
+
+  report:
+    needs: [range, mutants]
+    # also after a failed or cancelled run; only main moves the mark or writes the ticket
+    if: always() && needs.range.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.range.outputs.run == 'true'
+        continue-on-error: true
+        with:
+          pattern: linux-mutants-out-*
+          path: ${{ runner.temp }}/results
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD_SHA: ${{ needs.range.outputs.head }}
+          RAN: ${{ needs.range.outputs.run }}
+          MOVE: ${{ needs.range.outputs.move }}
+          RESULT: ${{ needs.mutants.result }}
+        run: proto/scripts/weekly-mutants report "$RUNNER_TEMP/results"
