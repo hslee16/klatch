@@ -1,0 +1,1 @@
+- The weekly mutation run tries a break that times out against every test once more; one that times out again is listed as timed out and no longer holds back the next run's starting commit (#3491).
