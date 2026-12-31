@@ -1,5 +1,5 @@
 //! Names a person gives at launch (#3453): `claude --name` beats the typed name of the settings, and a session with no
-//! typed name takes the repository's directory name. Only for an interactive Claude Code session in a terminal.
+//! typed name takes the repository's directory name. Only for the sessions that are numbered (#3453, #3492).
 mod common;
 
 use common::*;
@@ -241,4 +241,19 @@ fn without_discovery_the_launch_name_is_not_read() {
     record(&h, 900_001, "sess-a", "cli", "review", "user");
     start(&h, &[], None);
     assert_eq!(members(&h), ["front"]);
+}
+
+/// A program that drives the SDK may give its session a name of its own: a set `KLATCH_NAME` wins over it and over
+/// the directory name, and with none set the directory names the session, not the program.
+#[test]
+fn an_sdk_session_keeps_a_set_name_over_the_one_its_program_gave() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "sdk-ts", "made-up", "user");
+    hook(&h, Some("front"), "sess-a", "SessionStart");
+    assert_eq!(post(&h, "front", "sess-a", "as set"), "front");
+    record(&h, 900_002, "sess-b", "sdk-py", "other-made-up", "user");
+    hook(&h, None, "sess-b", "SessionStart");
+    let got = members(&h);
+    assert!(got.contains(&"shop".into()), "{got:?}");
+    assert!(!got.iter().any(|m| m.contains("made-up")), "{got:?}");
 }
