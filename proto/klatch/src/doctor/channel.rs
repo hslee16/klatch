@@ -87,6 +87,18 @@ fn klatch_entry(claude: Option<&Path>) -> Option<Entry> {
 
 /// Run the entry's own start check and say whether it can start.
 fn report_start(r: &mut Report, entry: &Entry) {
+    let command = Path::new(&entry.command);
+    if command.is_absolute() && !command.exists() {
+        r.add(
+            Status::Warn,
+            format!(
+                "channel: server cannot start: {} does not exist",
+                klatch::domain::shown(&entry.command)
+            ),
+            Some("install klatch-server there (install/install.sh installs it beside klatch), then /mcp reconnect"),
+        );
+        return;
+    }
     let started = super::channel_start::dry_start(&entry.command, entry.env.clone(), LIMIT);
     match started {
         Some(Ok(o)) if o.status.success() => {
@@ -236,5 +248,27 @@ mod tests {
             "{text}"
         );
         assert!(r.lines.iter().any(|l| l.0 == Status::Warn), "{text}");
+    }
+
+    #[test]
+    fn an_entry_whose_command_is_missing_names_the_path() {
+        let d = TestDir::new("doc-chan-missing");
+        let server = d.join("klatch-server");
+        let claude = script(
+            &d,
+            "claude",
+            &format!(
+                "printf '  Command: {}\\n  Args: channel\\n'",
+                server.display()
+            ),
+        );
+        let mut r = Report { lines: vec![] };
+        check_channel(&mut r, Some(&claude), None);
+        assert!(r.lines[0].0 == Status::Warn, "{}", lines(&r));
+        let text = lines(&r);
+        assert!(
+            text.contains(&server.display().to_string()) && text.contains("does not exist"),
+            "{text}"
+        );
     }
 }

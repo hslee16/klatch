@@ -6,7 +6,16 @@ use super::*;
 use crate::test_dir::TestDir;
 use std::io::Cursor;
 
-const BIN: &str = "/opt/klatch/klatch";
+/// An install directory inside `dir` holding the channel server, as `install.sh` leaves it; returns the `klatch` path.
+fn fake_install(dir: &Path) -> PathBuf {
+    let bin = dir.join("install");
+    std::fs::create_dir_all(&bin).unwrap();
+    let server = bin.join("klatch-server");
+    std::fs::write(&server, "#!/bin/sh\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin.join("klatch")
+}
 
 fn opts(channel: Request) -> Options {
     Options {
@@ -65,12 +74,16 @@ fn fake_claude(dir: &Path, exit: i32) -> PathBuf {
 }
 
 fn go(o: &Options, project: &Path, answers: &str) -> (String, anyhow::Result<()>) {
+    go_as(o, project, &fake_install(project), answers)
+}
+
+fn go_as(o: &Options, project: &Path, bin: &Path, answers: &str) -> (String, anyhow::Result<()>) {
     let mut input = Cursor::new(answers.as_bytes().to_vec());
     let mut out = Vec::new();
     let places = Places {
         project_dir: project,
         home: None,
-        bin: Path::new(BIN),
+        bin,
         codex_home: None,
     };
     let r = run(
@@ -121,6 +134,7 @@ fn consent_runs_claude_with_the_exact_arguments_and_sets_the_name_env() {
     r.unwrap();
     let args = std::fs::read_to_string(d.join("args.txt")).unwrap();
     let got: Vec<&str> = args.lines().collect();
+    let server = d.join("install/klatch-server").display().to_string();
     assert_eq!(
         got,
         [
@@ -136,7 +150,7 @@ fn consent_runs_claude_with_the_exact_arguments_and_sets_the_name_env() {
             "-e",
             "KLATCH_NAME=seat-one",
             "--",
-            "/opt/klatch/klatch-server",
+            server.as_str(),
             "channel"
         ]
     );
@@ -312,4 +326,28 @@ fn a_project_scope_note_comes_before_the_consent_question() {
     let note = out.find("omp also loads .mcp.json").expect(&out);
     let ask = out.find("Run it with the claude CLI?").expect(&out);
     assert!(note < ask, "{out}");
+}
+
+#[test]
+fn a_missing_or_unrunnable_channel_server_is_refused_before_anything_is_written() {
+    for (label, mode) in [("chan-nosrv", None), ("chan-noexec", Some(0o644))] {
+        let d = TestDir::new(label);
+        let bin = d.join("only-klatch");
+        std::fs::create_dir_all(&bin).unwrap();
+        let server = bin.join("klatch-server");
+        if let Some(mode) = mode {
+            std::fs::write(&server, "x").unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&server, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let claude = fake_claude(&d, 0);
+        let o = opts(request(Some(McpScope::Local), Some(claude)));
+        let (_, r) = go_as(&o, &d, &bin.join("klatch"), "\n\n\ny\ny\n");
+        let e = r.unwrap_err().to_string();
+        assert!(e.contains(&server.display().to_string()), "{e}");
+        assert!(e.contains("install.sh"), "{e}");
+        assert!(e.contains("nothing was written"), "{e}");
+        assert!(!d.join(".claude").exists(), "{label}");
+        assert!(!d.join("args.txt").exists(), "{label}");
+    }
 }
