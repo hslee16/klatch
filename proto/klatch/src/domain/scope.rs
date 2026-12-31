@@ -108,7 +108,13 @@ mod tests {
         for path in ["src/a.rs", "a.rs", "dir/a:b.rs", "docs/"] {
             assert!(names_a_path(path), "{path}");
         }
-        for word in ["ask:3", "ticket:5", "role:steward", "ask:3/x", crate::domain::MERGE_CLAIM] {
+        for word in [
+            "ask:3",
+            "ticket:5",
+            "role:steward",
+            "ask:3/x",
+            crate::domain::MERGE_CLAIM,
+        ] {
             assert!(!names_a_path(word), "{word}");
         }
     }
