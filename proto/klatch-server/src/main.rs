@@ -224,6 +224,11 @@ fn run_channel(args: &[&str]) -> Result<()> {
         bail!("no member to act as");
     };
     let name = member.principal().member.clone();
+    // a session that acts under another name can then be told (#3499); best effort, the channel works without it
+    if let Some(dir) = klatch::harness::channel_flag::notice_dir() {
+        let (harness, server) = (std::os::unix::process::parent_id(), std::process::id());
+        let _ = klatch::harness::channel_flag::record_served(&dir, harness, server, &name);
+    }
     let config = SessionConfig::default();
     let session = Session::new(&member.gateway, member.principal(), &config);
     let out = SharedOut::new(Box::new(std::io::stdout()));

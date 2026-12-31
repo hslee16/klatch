@@ -290,7 +290,8 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
         append_line(&mut text, &line);
     }
     // a session launched to load the channel that cannot get one is told once, and so is the person (#3214, #3402)
-    if let Some(line) = args.event.as_deref().and_then(super::channel_notice::once) {
+    let channel = args.event.as_deref();
+    if let Some(line) = channel.and_then(|e| super::channel_notice::once(e, ctx.me)) {
         append_line(&mut text, &line);
         append_line(notice.get_or_insert_default(), &line);
     }

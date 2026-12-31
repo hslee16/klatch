@@ -7,25 +7,63 @@
 //! no server, so it is said at `SessionStart`. The person sees the line too, as `systemMessage`. It reads the process
 //! table only; it never runs `claude mcp get` (that spawns the server) and never reads `~/.claude.json`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The line for `event`, when this session was launched to load the klatch channel and either `DO_NOT_TRACK` turns
 /// channels off (#3402; the hook inherits the harness's environment) or no klatch channel server runs, and it has not
 /// been told yet. Silent on anything unreadable: no session found, no process table, no place for the marker.
-pub(super) fn once(event: &str) -> Option<String> {
+pub(super) fn once(event: &str, me: &str) -> Option<String> {
     if !is_due(event) && event != "SessionStart" {
         return None;
     }
     let found = klatch::member::discover_session().ok()?;
     let table = klatch::harness::channel_flag::read_table()?;
     let do_not_track = std::env::var_os("DO_NOT_TRACK").map(|v| v.to_string_lossy().into_owned());
+    let dir = klatch::harness::channel_flag::notice_dir()?;
     notice(
         event,
         &found.session_id,
         found.pid,
         &table,
-        &marker_dir()?,
+        &dir,
         do_not_track.as_deref(),
+    )
+    .or_else(|| name_notice(event, &found.session_id, found.pid, &table, &dir, me))
+}
+
+/// The line, once a session, when its channel server watches another member than `me` (#3499): a rename in the
+/// settings leaves the MCP entry's own `KLATCH_NAME` behind, and no message to the new name is pushed.
+fn name_notice(
+    event: &str,
+    session_id: &str,
+    pid: u32,
+    table: &str,
+    dir: &Path,
+    me: &str,
+) -> Option<String> {
+    let watched = klatch::harness::channel_flag::served_name(dir, table, pid)?;
+    if !is_due(event) || watched == me || !klatch::domain::valid_name(me) {
+        return None;
+    }
+    let key = marker_key(session_id, pid)?;
+    first_time(dir, &format!("{key}-name")).then(|| other_name_line(&watched, me))
+}
+
+/// The line for a channel server that watches `watched` while the session acts as `me`. Two numbers of one name are
+/// put right by a reconnect; any other difference is in the MCP entry.
+fn other_name_line(watched: &str, me: &str) -> String {
+    use klatch::domain::numbered_of;
+    let fix = if numbered_of(watched, me) || numbered_of(me, watched) {
+        "reconnect the klatch server with /mcp".to_string()
+    } else {
+        format!(
+            "in this project run `claude mcp remove klatch`, then `klatch init --channel --name {me}` with the same \
+             KLATCH_HOME, and restart the session"
+        )
+    };
+    format!(
+        "[klatch] your channel server watches messages for `{watched}`, but this session acts as `{me}`, so a message \
+         to `{me}` does not wake it. Tell your user: {fix}."
     )
 }
 
@@ -74,20 +112,6 @@ pub(super) fn line() -> String {
      prompt or tool call, and by the wake hook if it is installed. To get the channel: run `klatch init --channel` in this \
      project and restart the session (or /mcp reconnect if the entry exists)."
         .to_string()
-}
-
-/// Where the once-a-session markers live: `$XDG_STATE_HOME/klatch/notices`, else `$HOME/.local/state/klatch/notices`,
-/// never a relative path (the working directory of a hook is a repository).
-fn marker_dir() -> Option<PathBuf> {
-    let absolute = |v: std::ffi::OsString| Some(PathBuf::from(v)).filter(|p| p.is_absolute());
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .and_then(absolute)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .and_then(absolute)
-                .map(|h| h.join(".local/state"))
-        })?;
-    Some(base.join("klatch").join("notices"))
 }
 
 /// Whether this is the first time `key` is asked in `dir`: the marker is created exclusively, so two hooks racing
@@ -151,7 +175,7 @@ mod tests {
     use crate::test_dir::TestDir;
 
     /// A directory that does not exist yet inside a scratch one: the marker directory is made on first use.
-    fn dir(name: &str) -> (TestDir, PathBuf) {
+    fn dir(name: &str) -> (TestDir, std::path::PathBuf) {
         let scratch = TestDir::new(name);
         let d = scratch.join("notices");
         (scratch, d)
@@ -307,5 +331,38 @@ mod tests {
         assert!(notice("SessionStart", "sess-1", 10, &table, &d, Some("1")).is_some());
         let later = notice("UserPromptSubmit", "sess-1", 10, &table, &d, Some("1"));
         assert!(later.is_some_and(|l| l.contains("no klatch channel server")));
+    }
+
+    #[test]
+    fn a_channel_server_watching_another_name_is_told_once() {
+        use klatch::harness::channel_flag::record_served;
+        let (_scratch, d) = dir("other-name");
+        let table = format!("10 1 {FLAGGED}\n{SERVED}");
+        let say = |event, me| name_notice(event, "sess-1", 10, &table, &d, me);
+        assert_eq!(say("UserPromptSubmit", "localrig2"), None, "no record");
+        record_served(&d, 10, 11, "localrig").unwrap();
+        assert_eq!(say("UserPromptSubmit", "localrig"), None, "the same name");
+        assert_eq!(
+            say("SessionStart", "localrig2"),
+            None,
+            "the server may be starting"
+        );
+        let l = say("UserPromptSubmit", "localrig2").expect("told");
+        assert!(
+            l.contains("for `localrig`") && l.contains("--name localrig2"),
+            "{l}"
+        );
+        assert!(
+            l.contains("claude mcp remove klatch") && l.contains("KLATCH_HOME"),
+            "{l}"
+        );
+        assert!(!l.contains('\n') && !l.contains('\u{2014}'), "{l}");
+        assert_eq!(say("PostToolUse", "localrig2"), None, "once");
+    }
+
+    #[test]
+    fn another_number_of_the_same_name_is_put_right_by_a_reconnect() {
+        let l = other_name_line("proj", "proj-2");
+        assert!(l.contains("/mcp") && !l.contains("mcp remove"), "{l}");
     }
 }
