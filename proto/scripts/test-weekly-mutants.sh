@@ -49,7 +49,7 @@ run() { # args for the script; env SINCE, RESULT, ...
     RUN_URL=https://example.invalid/run "$g/proto/scripts/weekly-mutants" "$@" > "$tmp/log" 2>&1)
 }
 out() { sed -n "s/^$1=//p" "$tmp/out"; }
-wrote() { tr '\0' ' ' < "$tmp/calls" | grep -q -- "$1"; }
+wrote() { grep -q -- "$1" <<< "$(tr '\0' ' ' < "$tmp/calls")"; }
 got() { echo "$(cat "$tmp/log") // $(cat "$tmp/out")"; }
 
 issue 'github-actions[bot]' "$old" > "$tmp/issues"
