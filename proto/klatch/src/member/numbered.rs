@@ -1,7 +1,7 @@
 //! Numbered seats (#3453): the sessions a person starts under one name get `name`, `name-2`, ... instead of taking one
 //! seat from each other. A session keeps the number it has; a new one takes the lowest free one and the mail waiting
-//! there. Only an interactive Claude Code session (terminal or desktop app) is numbered: what cannot be shown to be one keeps the
-//! typed name as it is.
+//! there. Only a Claude Code session in a terminal, the desktop app or an app built on the Agent SDK is numbered (#3492):
+//! what cannot be shown to be one keeps the typed name as it is.
 
 use super::seat::{SeatStep, at_hook_as, holder_running, keep_running_holder};
 use super::{Call, now};

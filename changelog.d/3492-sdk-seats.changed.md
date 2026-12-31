@@ -1,0 +1,1 @@
+- Sessions of apps built on the Claude Agent SDK (TypeScript and Python) are now numbered like terminal ones, so a second one in a repository takes `name-2` and no longer takes the first one's seat. A set `KLATCH_NAME` is the base name, never replaced by a name the app gave the session. `claude -p` is unchanged (#3492).

@@ -1,6 +1,7 @@
 //! The base name a session gets from how it was launched (#3453): the name a person typed with `claude --name`, else,
-//! when no name is typed at all, the repository's directory name. Only for an interactive Claude Code session
-//! (terminal or desktop app); what cannot be shown to be one keeps the name it would have had.
+//! when no name is typed at all, the repository's directory name. Only for the Claude Code sessions that are numbered
+//! (#3492); what cannot be shown to be one keeps the name it would have had. A name an SDK program gave its session is
+//! not one a person typed, so a set `KLATCH_NAME` wins over it.
 
 use crate::domain::{numbered_of, valid_name, valid_session_id};
 use crate::store::Store;

@@ -1,5 +1,5 @@
-//! Numbered seats (#3453): interactive Claude Code sessions that start under one name get `name`, `name-2`, ... and
-//! each keeps its own; every other session behaves as before.
+//! Numbered seats (#3453, #3492): interactive and Agent SDK sessions that start under one name get `name`, `name-2`,
+//! ... and each keeps its own; every other session behaves as before.
 mod common;
 
 use common::*;
@@ -106,7 +106,7 @@ fn a_resumed_session_takes_its_own_back_and_a_new_one_the_lowest_free() {
 }
 
 #[test]
-fn a_session_that_is_not_an_interactive_terminal_one_is_not_numbered() {
+fn a_claude_p_session_is_not_numbered() {
     let h = Home::new().with_store();
     record(&h, 900_001, "sess-a", "cli");
     record(&h, 900_002, "sess-headless", "sdk-cli");
@@ -132,11 +132,42 @@ fn an_agent_the_desktop_app_runs_by_itself_is_not_numbered() {
     let h = Home::new().with_store();
     record(&h, 900_001, "sess-a", "cli");
     record(&h, 900_002, "sess-local", "local-agent");
-    record(&h, 900_003, "sess-sdk", "sdk-ts");
     start(&h, "sess-a");
     start(&h, "sess-local");
-    start(&h, "sess-sdk");
     assert_lacks(&who(&h), &["front-2"]);
+}
+
+#[test]
+fn a_session_of_an_app_built_on_the_sdk_is_numbered() {
+    for entrypoint in ["sdk-ts", "sdk-py"] {
+        let h = Home::new().with_store();
+        record(&h, 900_001, "sess-a", "cli");
+        record(&h, 900_002, "sess-sdk", entrypoint);
+        start(&h, "sess-a");
+        start(&h, "sess-sdk");
+        post(&h, "sess-sdk", "from the sdk");
+        assert_eq!(author_of(&h, "from the sdk"), "front-2", "{entrypoint}");
+    }
+}
+
+/// A set name is the base: with nobody else on it, it is used as it is, and another one typed on a command wins
+/// over the number the session holds.
+#[test]
+fn a_set_name_wins_over_the_number_a_session_holds() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "sdk-ts");
+    record(&h, 900_002, "sess-b", "sdk-ts");
+    start(&h, "sess-a");
+    post(&h, "sess-a", "alone");
+    assert_eq!(author_of(&h, "alone"), "front");
+    start(&h, "sess-b");
+    let o = h
+        .command_at("helper", &["post", "lobby", "typed"], &h.0, &h.0)
+        .env("CLAUDE_CODE_SESSION_ID", "sess-b")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(author_of(&h, "typed"), "helper");
 }
 
 #[test]
