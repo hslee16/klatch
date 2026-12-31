@@ -206,7 +206,7 @@ every() { # plan-json: one run with --every-test; sets rc
   rm -rf "$tmp/two-out" && mkdir -p "$tmp/two-out"
   printf '%s' "$1" > "$tmp/plan"
   FAKE_OUT="$tmp/two-out" FAKE_PLAN="$tmp/plan" "$two" --every-test custody "$tmp/two-out" -- "$tmp/fake-mutants" \
-    --cargo-test-arg=--lib --cargo-test-arg --bin=klatch --shard 1/4 -o "$tmp/two-out" > "$tmp/two-log" 2>&1
+    --cargo-test-arg=--lib --cargo-test-arg --bin=klatch -j 2 --shard 1/4 -o "$tmp/two-out" > "$tmp/two-log" 2>&1
   rc=$?
 }
 state() { echo "$rc/$(lines caught)/$(lines missed)/$(lines timeout)/$(lines unchecked)"; }
@@ -216,6 +216,9 @@ if [ "$(state)" = '2/a b /c /t /d ' ]; then
 got="$(sed -n 3p "$tmp/two-out/calls")"
 if ! grep -q -- 'cargo-test-arg\|--shard' <<< "$got" && grep -q '"\^b\$"' <<< "$got" && ! grep -q '"\^t\$"' <<< "$got"; then
   ok "the last stage reruns only the survivors, with no limit on the test targets"; else bad "last stage arguments: $got"; fi
+# in the checkout: a copied tree lacks files the whole suite reads (run 53000514103 failed its baseline on .github)
+if grep -q -- '"--in-place"' <<< "$got" && ! grep -q '"-j"' <<< "$got"; then
+  ok "the last stage runs in the checkout, not in copies"; else bad "last stage tree: $got"; fi
 "$two" --merge --every-test "$tmp/two-out"
 if [ "$(state)" = '2/a b /c /t /d ' ]; then ok "merging the last stage again changes nothing"; else bad "merge again: $(state)"; fi
 every '[{"rc":2,"caught":["a"],"missed":["b"]},{"rc":2,"missed":["b"]},{"rc":4}]'

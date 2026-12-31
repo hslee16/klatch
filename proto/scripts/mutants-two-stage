@@ -127,14 +127,14 @@ def last_stage(cmd, out, rc):
     # a failed earlier stage keeps its status, and its survivors stay unchecked
     if rc not in (0, 2, 3) or not survivors:
         return rc
+    # in the checkout, where the whole suite is known to pass: a copied tree lacks files some tests read
     args, rest = [], iter(second_stage(cmd, survivors))
     for a in rest:
-        if a == "--cargo-test-arg":
+        if a in ("--cargo-test-arg", "-o", "-j", "--jobs"):
             next(rest, None)
-        elif a == "-o":
-            next(rest, None)
-        elif not a.startswith("--cargo-test-arg="):
+        elif not a.startswith(("--cargo-test-arg=", "--jobs=")) and a != "--in-place":
             args.append(a)
+    args.append("--in-place")
     into = os.path.join(out, SPLIT)
     os.makedirs(into, exist_ok=True)
     print("mutants: last stage, %d survivor(s) against every test of the package" % len(survivors), flush=True)
