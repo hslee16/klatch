@@ -126,7 +126,9 @@ fn run_with(
         // `claude` is asked about its MCP entry only when it answered the version probe (a stuck one is left alone)
         if claude_answers {
             let dnt = std::env::var("DO_NOT_TRACK").ok();
-            channel::check_channel(&mut r, channel::find_claude().as_deref(), dnt.as_deref());
+            let name = channel::settings_name(project_dir);
+            let claude = channel::find_claude();
+            channel::check_channel(&mut r, claude.as_deref(), dnt.as_deref(), name.as_deref());
         }
     }
     Ok(r.print(out)? == 0)

@@ -7,6 +7,7 @@
 //! back.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// The launch flag that asks Claude Code to load a development channel.
 const FLAG: &str = "--dangerously-load-development-channels";
@@ -88,6 +89,58 @@ fn names_klatch_channel(args: &[&str]) -> bool {
 fn is_channel_server(args: &[&str]) -> bool {
     let program = args.first().and_then(|p| p.rsplit('/').next());
     program == Some("klatch-server") && args.get(1) == Some(&"channel")
+}
+
+/// Where klatch keeps per-session notes: `$XDG_STATE_HOME/klatch/notices`, else `$HOME/.local/state/klatch/notices`,
+/// never a relative path (the working directory of a hook is a repository).
+pub fn notice_dir() -> Option<PathBuf> {
+    let absolute = |v: std::ffi::OsString| Some(PathBuf::from(v)).filter(|p| p.is_absolute());
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .and_then(absolute)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .and_then(absolute)
+                .map(|h| h.join(".local/state"))
+        })?;
+    Some(base.join("klatch").join("notices"))
+}
+
+/// The channel server `server` of the session `harness` says which member it watches (#3499), so that a session acting
+/// under another name can be told. Kept in a directory of its own: the week-old marker pruning leaves it alone.
+pub fn record_served(dir: &Path, harness: u32, server: u32, name: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let dir = dir.join("served");
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(dir.join(harness.to_string()))?;
+    write!(f, "{server} {name}")
+}
+
+/// The member the running channel server of the session `pid` watches: `None` when it recorded none, the record is of a
+/// server that is not this session's running one, or the name is not a valid one.
+pub fn served_name(dir: &Path, table: &str, pid: u32) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(dir.join("served").join(pid.to_string()))
+        .ok()?
+        .take(128)
+        .read_to_string(&mut text)
+        .ok()?;
+    let (server, name) = text.split_once(' ')?;
+    let server: u32 = server.parse().ok()?;
+    rows(table)
+        .iter()
+        .any(|r| r.pid == server && r.ppid == pid && is_channel_server(&r.args))
+        .then(|| name.to_string())
+        .filter(|n| crate::domain::valid_name(n))
 }
 
 /// One read of the process table with the arguments (`ps` at a fixed absolute path, bounded in time and size, like every
@@ -198,5 +251,28 @@ mod tests {
             10
         ));
         assert!(!has_channel(&both, 11));
+    }
+
+    #[test]
+    fn the_served_name_is_read_only_for_the_running_server_of_that_session() {
+        let scratch = crate::store::test_dir::TestDir::new("served-name");
+        let dir = scratch.join("notices");
+        let table = "10 1 claude\n11 10 /x/klatch-server channel\n";
+        assert_eq!(served_name(&dir, table, 10), None);
+        record_served(&dir, 10, 11, "localrig").unwrap();
+        assert_eq!(served_name(&dir, table, 10).as_deref(), Some("localrig"));
+        assert_eq!(
+            served_name(&dir, "10 1 claude\n", 10),
+            None,
+            "the server is gone"
+        );
+        record_served(&dir, 10, 99, "localrig").unwrap();
+        assert_eq!(
+            served_name(&dir, table, 10),
+            None,
+            "another server's record"
+        );
+        record_served(&dir, 10, 11, "a name\nwith a line").unwrap();
+        assert_eq!(served_name(&dir, table, 10), None, "not a member name");
     }
 }

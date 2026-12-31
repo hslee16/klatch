@@ -555,3 +555,16 @@ fn a_cancelled_wait_ends_without_a_response_and_takes_nothing() {
     a.stop();
     b.stop();
 }
+
+#[test]
+fn the_server_records_which_member_it_watches_for_its_session() {
+    let home = Home::new();
+    let server = Server::start(&home.0, "watched");
+    // the parent of the child is this test process: the record is under its pid, naming the child (#3499)
+    let file = home
+        .0
+        .join(".local/state/klatch/notices/served")
+        .join(std::process::id().to_string());
+    let record = std::fs::read_to_string(file).expect("the served record");
+    assert_eq!(record, format!("{} watched", server.child.id()));
+}
