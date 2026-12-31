@@ -1,6 +1,7 @@
 ### $ klatch admin recover
 admin passphrase to approve `admin recover <code hidden> [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 (ended: refused)
 
 ### $ klatch admin recover <code>
@@ -18,5 +19,6 @@ Error: the recovery code is the store key, so it is not taken as an argument (a 
 ### $ klatch admin close recover
 admin passphrase to approve `admin close recover [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 (ended: refused)
 

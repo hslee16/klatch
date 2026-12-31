@@ -42,6 +42,7 @@ Error: this needs the admin passphrase, typed at a real terminal; run it yoursel
 ### change: a wrong old passphrase
 admin passphrase to approve `change the admin passphrase`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 (ended: refused)
 
 ### change: the right old passphrase and a new pair

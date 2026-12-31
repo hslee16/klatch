@@ -1,10 +1,13 @@
 ### four runs on one terminal: three wrong, then the right one
 admin passphrase to approve `admin pause [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 admin passphrase to approve `admin pause [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 admin passphrase to approve `admin pause [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 Error: too many wrong attempts; try again in <N> seconds
 (ended: refused)
 

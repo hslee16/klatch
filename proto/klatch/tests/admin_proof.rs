@@ -147,6 +147,27 @@ fn an_agent_with_a_pseudo_terminal_and_a_wrong_passphrase_is_refused_for_every_l
     }
 }
 
+/// #3493: a person who typed it wrong is told which store it was checked against and how a forgotten one is reset.
+#[test]
+fn a_wrong_passphrase_names_the_store_and_the_reset_command() {
+    let h = Home::new();
+    h.set_passphrase();
+    let r = run_on_pty(klatch_in(&h, &["pause".into()]), &[WRONG]);
+    assert!(!r.ok(), "{}", r.text);
+    let after = r
+        .text
+        .split("wrong passphrase; nothing was done")
+        .nth(1)
+        .unwrap_or_else(|| panic!("{}", r.text));
+    assert!(after.contains("rooms.db"), "{}", r.text);
+    assert!(
+        after.contains("klatch admin reset-passphrase"),
+        "{}",
+        r.text
+    );
+    assert!(after.contains("recovery code"), "{}", r.text);
+}
+
 #[test]
 fn a_detached_process_cannot_issue_a_credential_or_run_the_launcher_commands() {
     // the #834 reproduction: a process that detaches (setsid, no terminal) escaped the old process-tree check

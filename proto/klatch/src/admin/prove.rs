@@ -73,7 +73,20 @@ pub(crate) fn describe() -> String {
 /// is an error whose text says what to do and never holds what was typed. The prompt names `what`.
 fn require_for(store: &SqliteStore, db: &Path, what: &str) -> Result<AdminProof> {
     let what = format!("{what} [store {}]", plain(&db.to_string_lossy()));
-    proof::prove(store, &mut TtyPrompt, at(), &proof::PROCESS_WINDOW, &what).map_err(Into::into)
+    proof::prove(store, &mut TtyPrompt, at(), &proof::PROCESS_WINDOW, &what)
+        .map_err(|e| hinted(e, db))
+}
+
+/// A wrong passphrase also names the store it was checked against and the way out for a forgotten one (#3493).
+/// Only a person at the terminal gets this far, and the reset needs the store's recovery code.
+fn hinted(e: proof::ProofError, db: &Path) -> anyhow::Error {
+    if e != proof::ProofError::Wrong {
+        return e.into();
+    }
+    anyhow::anyhow!(
+        "{e}\nchecked against the store {}; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code",
+        plain(&db.to_string_lossy())
+    )
 }
 
 /// `require` for a command that has not opened the store yet: the store and the proof.
@@ -152,7 +165,8 @@ pub(super) fn recovery_proof_onto_nothing(
 pub(crate) fn init_passphrase(db: &Path) -> Result<()> {
     let store = custody::open_store(db)?;
     if proof::is_set(&store).map_err(anyhow::Error::from)? {
-        proof::change(&store, &mut TtyPrompt, at(), &proof::PROCESS_WINDOW)?;
+        proof::change(&store, &mut TtyPrompt, at(), &proof::PROCESS_WINDOW)
+            .map_err(|e| hinted(e, db))?;
         println!("the admin passphrase was changed");
         return Ok(());
     }

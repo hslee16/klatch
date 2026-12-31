@@ -1,0 +1,1 @@
+- After a wrong admin passphrase, `klatch` also names the store it was checked against and says that `klatch admin reset-passphrase` sets a new one with that store's recovery code (#3493).
