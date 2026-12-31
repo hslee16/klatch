@@ -1,0 +1,1 @@
+- `klatch dm` no longer says the recipient has never been seen and then that it was just seen, or calls a member with a live seat holder gone; a member klatch has no record of in your rooms is said to be unseen there (#3474).

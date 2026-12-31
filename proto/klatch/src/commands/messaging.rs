@@ -237,8 +237,8 @@ pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) 
     super::never_read::note(t, &room);
     super::never_read::other_dm_mail_note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
-    super::gone::dm_note(ctx, member, &room, posted.seq);
-    super::gone::state_note(t, member, ctx.now);
+    let running = super::gone::dm_note(ctx, member, &room, posted.seq);
+    super::gone::state_note(running, ctx.now);
     Ok(())
 }
 
@@ -425,8 +425,8 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
     );
     super::never_read::other_dm_mail_note(ctx.t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(to));
-    super::gone::dm_note(ctx, to, &room, posted.seq);
-    super::gone::state_note(ctx.t, to, ctx.now);
+    let running = super::gone::dm_note(ctx, to, &room, posted.seq);
+    super::gone::state_note(running, ctx.now);
     Ok(())
 }
 
