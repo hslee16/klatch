@@ -1,0 +1,1 @@
+- The local gate checks the changelog, design and research fragments before any Rust step, so a badly formed fragment fails in seconds (#3498).
