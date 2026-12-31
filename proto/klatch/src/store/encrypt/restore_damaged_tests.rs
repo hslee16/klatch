@@ -267,6 +267,19 @@ fn the_lock_on_a_damaged_store_is_kept_after_the_read_fails() {
     }
 }
 
+/// A log of the damaged store that cannot be cleared stops the restore: left there, it would be applied to the backup.
+#[test]
+fn a_log_that_cannot_be_cleared_stops_the_restore() {
+    let f = fixture("stuck-log");
+    damage(&f.db, "garbage");
+    std::fs::create_dir_all(sidecar(&f.db, "-shm").join("held")).unwrap();
+    let said = set_aside_damaged(&f.db)
+        .map(drop)
+        .expect_err("went on with a log left behind")
+        .to_string();
+    assert!(said.contains("clearing the damaged store's log"), "{said}");
+}
+
 /// SQLite takes no exclusive lock on a file it opened for reading only, so such a store is not replaced.
 #[cfg(unix)]
 #[test]

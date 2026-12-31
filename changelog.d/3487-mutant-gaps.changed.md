@@ -1,0 +1,1 @@
+- Tests now cover what the first weekly mutation run found untested: placeholder and URL password detection, which claim names are paths, the daily stats read row and a restore that cannot clear a damaged store's log (#3487).

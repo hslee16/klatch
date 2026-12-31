@@ -182,6 +182,27 @@ fn reads_make_one_audit_row_per_credential_per_day() {
     assert_eq!(reads(&g).len(), 2);
 }
 
+/// The clock of the test above is smaller than a day, where a wrong day start still finds its row.
+#[test]
+fn reads_at_a_real_date_share_the_row_of_their_day() {
+    let (g, t) = world();
+    t.set(1_800_000_000);
+    let token = issue(&g, "orch", &["seen"]);
+    for _ in 0..2 {
+        g.scope_stats("orch", &token, None, FLOOR).unwrap();
+        t.set(t.get() + 1);
+    }
+    let rows: Vec<String> = g
+        .store
+        .audit_log(1_000)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.action == "stats-read")
+        .map(|a| a.detail)
+        .collect();
+    assert_eq!(rows, ["reads=2 last=1800000001"]);
+}
+
 #[test]
 fn issuing_refuses_what_it_should() {
     let (g, _) = world();

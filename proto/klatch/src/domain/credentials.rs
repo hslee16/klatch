@@ -1123,6 +1123,24 @@ mod label_default_tests;
 mod tests {
     use super::*;
 
+    /// Which `%...` and masked values stand for a password that is not written down.
+    #[test]
+    fn a_percent_reference_or_a_mask_is_a_placeholder_and_a_bare_percent_is_not() {
+        for value in ["%DB_PASS%", "%", "%s", "xxxx", "x.x#"] {
+            assert!(placeholder(value), "{value}");
+        }
+        for value in ["%ab", "%abcdefgh", "xxxy"] {
+            assert!(!placeholder(value), "{value}");
+        }
+    }
+
+    /// #3298: after a reference, `=` alone does not make the rest a port and its query.
+    #[test]
+    fn a_password_with_an_equals_sign_after_a_reference_is_still_a_password() {
+        let text = "DB_URL=postgres://ingest:${A}abcdefg#q=hijklmn@203.0.113.30:5432/ingest";
+        assert_eq!(credential_kind(text), Some("a password"));
+    }
+
     /// #2073: a password with `#` or `?` in it is not a URL fragment or query; the userinfo still holds a secret.
     #[test]
     fn a_connection_url_password_with_a_hash_or_question_mark_is_still_a_password() {
