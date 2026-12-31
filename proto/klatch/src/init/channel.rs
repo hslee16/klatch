@@ -180,6 +180,13 @@ pub(super) fn resolve(
         || PathBuf::from("klatch-server"),
         |d| d.join("klatch-server"),
     );
+    // An entry naming a missing program only shows as `Failed to connect`, later (#3495).
+    if server.is_absolute() && !is_executable(&server) {
+        bail!(
+            "the channel server is not at {} (or is not executable), so the entry could not start; install klatch-server beside klatch (install/install.sh installs both), or run init without --channel; nothing was written",
+            super::shown_path(&server)
+        );
+    }
     let server = text_of(&server)?;
     let home = match (&req.klatch_home, places.home) {
         (Some(h), _) => h.clone(),
@@ -313,13 +320,16 @@ fn run_claude(claude: &Path, argv: &[String], io: &mut Io) -> anyhow::Result<()>
 
 /// The first executable file called `name` in a PATH value.
 pub fn find_on_path(name: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(path?)
         .map(|d| d.join(name))
-        .find(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+        .find(|p| is_executable(p))
+}
+
+/// Whether `p` is a file (links followed) with an execute bit.
+fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// The project settings with only `env.KLATCH_NAME` set (#2784), for a run whose hooks go to the user file.
