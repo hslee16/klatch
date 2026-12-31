@@ -133,7 +133,8 @@ out = os.environ["FAKE_OUT"]
 with open(os.path.join(out, "calls"), "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
 stage = sum(1 for _ in open(os.path.join(out, "calls")))
-d = os.path.join(out, "mutants.out")
+a = sys.argv[1:]
+d = os.path.join(a[a.index("-o") + 1] if "-o" in a else out, "mutants.out")
 if os.path.isdir(d):
     os.rename(d, d + ".old")
 os.makedirs(d)
@@ -200,8 +201,38 @@ if [ "$rc" -eq 4 ] && [ "$(wc -l < "$tmp/two-out/calls")" -eq 1 ]; then
 two_run '[{"rc":2,"caught":["a"],"missed":["x"]},{"rc":4}]'
 if [ "$rc" -eq 4 ] && [ "$(lines caught)" = 'a ' ]; then
   ok "a failed second stage fails the run and keeps what was caught"; else bad "failed second stage: rc $rc $(lines caught)"; fi
+# the last stage (#3488): what the unit tests did not catch runs again against every test of the package
+every() { # plan-json: one run with --every-test; sets rc
+  rm -rf "$tmp/two-out" && mkdir -p "$tmp/two-out"
+  printf '%s' "$1" > "$tmp/plan"
+  FAKE_OUT="$tmp/two-out" FAKE_PLAN="$tmp/plan" "$two" --every-test custody "$tmp/two-out" -- "$tmp/fake-mutants" \
+    --cargo-test-arg=--lib --cargo-test-arg --bin=klatch --shard 1/4 -o "$tmp/two-out" > "$tmp/two-log" 2>&1
+  rc=$?
+}
+state() { echo "$rc/$(lines caught)/$(lines missed)/$(lines timeout)/$(lines unchecked)"; }
+every '[{"rc":2,"caught":["a"],"missed":["b","c","d"]},{"rc":2,"missed":["b","c","d"],"timeout":["t"]},{"rc":2,"caught":["b"],"missed":["c"],"timeout":["d"]}]'
+if [ "$(state)" = '2/a b /c /t /d ' ]; then
+  ok "a survivor the whole suite catches is not reported, and one that times out there is unchecked"; else bad "last stage: $(state) $(cat "$tmp/two-log")"; fi
+got="$(sed -n 3p "$tmp/two-out/calls")"
+if ! grep -q -- 'cargo-test-arg\|--shard' <<< "$got" && grep -q '"\^b\$"' <<< "$got" && ! grep -q '"\^t\$"' <<< "$got"; then
+  ok "the last stage reruns only the survivors, with no limit on the test targets"; else bad "last stage arguments: $got"; fi
+"$two" --merge --every-test "$tmp/two-out"
+if [ "$(state)" = '2/a b /c /t /d ' ]; then ok "merging the last stage again changes nothing"; else bad "merge again: $(state)"; fi
+every '[{"rc":2,"caught":["a"],"missed":["b"]},{"rc":2,"missed":["b"]},{"rc":4}]'
+if [ "$(state)" = '4/a ///b ' ]; then ok "a failed last stage leaves its survivors unchecked"; else bad "failed last stage: $(state)"; fi
+every '[{"rc":2,"caught":["a"],"missed":["b","c"]},{"rc":4}]'
+if [ "$(state)" = '4/a ///b c ' ] && [ "$(wc -l < "$tmp/two-out/calls")" -eq 2 ]; then
+  ok "a failed second stage leaves every survivor of the first unchecked"; else bad "failed stage two: $(state)"; fi
+# a run killed in its first stage never split: the merge in the summary step does
+rm -rf "$tmp/two-out" && mkdir -p "$tmp/two-out/mutants.out" && echo k > "$tmp/two-out/mutants.out/missed.txt"
+"$two" --merge --every-test "$tmp/two-out"
+rc=0
+if [ "$(state)" = '0////k ' ]; then ok "a run cut short reports its survivors as unchecked"; else bad "cut short: $(state)"; fi
+every '[{"rc":2,"missed":["b"]},{"rc":2,"missed":["b"]},{"rc":0,"caught":["b"]}]'
+if [ "$(state)" = '0/b ///' ]; then ok "all survivors caught by the whole suite: a clean run"; else bad "clean: $(state)"; fi
+
 # shellcheck disable=SC2016 # the workflow's text is matched as written
-if grep -q 'scripts/mutants-two-stage "$filters"' "$workflow" && grep -q 'scripts/mutants-two-stage --merge' "$workflow" \
+if grep -q 'scripts/mutants-two-stage ${every\[@\]+"${every\[@\]}"} "$filters"' "$workflow" && grep -q 'scripts/mutants-two-stage --merge' "$workflow" \
   && grep -q 'proto/scripts/mutants-two-stage' "$mutants"; then
   ok "the workflow and a local run use both stages"; else bad "a run does not use the two stages"; fi
 

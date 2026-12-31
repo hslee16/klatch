@@ -87,7 +87,7 @@ def find_range():
 
 
 def results(top):
-    found = {"caught": [], "missed": [], "unviable": [], "timeout": []}
+    found = {"caught": [], "missed": [], "unviable": [], "timeout": [], "unchecked": []}
     for where, _, names in sorted(os.walk(top)):
         for kind, into in found.items():
             if kind + ".txt" in names:
@@ -98,22 +98,25 @@ def results(top):
 
 def body(mark):
     text = ("The weekly mutation run of the security modules (`.github/workflows/weekly-mutants.yml`, #3471) reports here\n"
-            "what merged since the last complete run, changed on Linux and checked against the unit tests. A survivor may\n"
-            "still be caught by an integration test, so check it on the whole suite before writing one. The workflow\n"
-            "writes this text; the mark below is where the next run starts.")
+            "what merged since the last complete run, changed on Linux. What the unit tests miss runs again against every\n"
+            "test of the package, so a survivor listed here passed them all. The workflow writes this text; the mark below\n"
+            "is where the next run starts.")
     return text + ("\n\n<!-- covered: %s -->" % mark if mark else "")
 
 
-def comment(base, head, complete, found):
+def comment(base, head, complete, found, ran_ok):
     url = os.environ.get("RUN_URL", "")
     if not base:
         return "The weekly run could not start; nothing is marked as covered.\n\nRun: " + url
     text = "Range `%s..%s`: " % (base[:10], head[:10])
     text += ", ".join("%s %d" % (k, len(v)) for k, v in found.items()) + "."
     if not complete:
-        text += ("\n\nThe run did not complete, so these counts are partial and nothing is marked as covered: the next run "
-                 "starts at `%s` again. To retry now, start the workflow by hand." % base[:10])
-    for kind, what in (("missed", "Survivors (every unit test still passed)"), ("timeout", "Timed out")):
+        why = ("Some survivors were not checked against every test" if found["unchecked"] and ran_ok
+               else "The run did not complete, so these counts are partial")
+        text += ("\n\n%s and nothing is marked as covered: the next run starts at `%s` again. To retry now, start the "
+                 "workflow by hand." % (why, base[:10]))
+    for kind, what in (("missed", "Survivors (every test still passed)"), ("timeout", "Timed out"),
+                       ("unchecked", "Not checked against every test (timed out or cut off)")):
         lines = found[kind]
         if lines:
             more = "\n... and %d more, in the run's artifacts" % (len(lines) - LISTED) if len(lines) > LISTED else ""
@@ -124,7 +127,10 @@ def comment(base, head, complete, found):
 def report(top):
     base, head = os.environ.get("BASE", ""), os.environ.get("HEAD_SHA", "")
     ran = os.environ.get("RAN", "")
-    complete = bool(base) and (ran == "false" or os.environ.get("RESULT") == "success")
+    ran_ok = ran == "false" or os.environ.get("RESULT") == "success"
+    found = results(top if ran != "false" else os.devnull)
+    # code with a survivor nobody checked is not covered (#3488)
+    complete = bool(base) and ran_ok and not found["unchecked"]
     move = bool(base) and os.environ.get("MOVE") == "true"
     repo = repo_name()
     t = ticket()
@@ -142,9 +148,8 @@ def report(top):
             sh("gh", "api", "-X", "PATCH", "repos/%s/issues/%s" % (repo, number), "-f", "body=" + body(mark))
     if ran == "false":
         return
-    found = results(top)
     sh("gh", "api", "-X", "POST", "repos/%s/issues/%s/comments" % (repo, number),
-       "-f", "body=" + comment(base, head, complete, found))
+       "-f", "body=" + comment(base, head, complete, found, ran_ok))
     if state == "closed" and (found["missed"] or found["timeout"] or not complete):
         sh("gh", "api", "-X", "PATCH", "repos/%s/issues/%s" % (repo, number), "-f", "state=open")
 

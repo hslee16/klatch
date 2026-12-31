@@ -57,6 +57,10 @@ on:
         description: 'With module: jobs of this run at one time (1 to 4), so pull request checks keep their runners'
         type: string
         default: '4'
+      every_test:
+        description: 'With module: run what the unit tests miss again against every test (slower)'
+        type: boolean
+        default: false
   # weekly-mutants.yml runs the changed-code mode this way (#3471); the inputs not listed keep their defaults there
   workflow_call:
     inputs:
@@ -81,6 +85,9 @@ on:
       max_parallel:
         type: string
         default: '4'
+      every_test:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -211,6 +218,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ needs.plan.outputs.shards }}
           SINCE: ${{ inputs.since }}
+          EVERY_TEST: ${{ inputs.every_test }}
           # each mutant rebuilds only what it changed (the toolchain and cache actions turn that off) (#3464)
           CARGO_INCREMENTAL: '1'
           # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
@@ -249,7 +257,9 @@ jobs:
             # the live log names each mutant as it starts (#3444)
             # two stages (#3464): the module's own tests first, then only the survivors against every test
             filters="$(../scripts/mutants --filters "$MODULE" | paste -sd, -)"
-            ../scripts/mutants-two-stage "$filters" "$RUNNER_TEMP/out" -- cargo mutants "${args[@]}" -L debug \
+            every=()
+            [ "$EVERY_TEST" != true ] || every=(--every-test)
+            ../scripts/mutants-two-stage ${every[@]+"${every[@]}"} "$filters" "$RUNNER_TEMP/out" -- cargo mutants "${args[@]}" -L debug \
               --test-tool nextest --shard "$SHARD/$SHARDS" --sharding slice "${targets[@]}" 2>&1 \
               | ../scripts/mutants --names
             rc=${PIPESTATUS[0]}
@@ -267,18 +277,21 @@ jobs:
         env:
           MODULE: ${{ inputs.module }}
           SHARD: ${{ matrix.shard }}
+          EVERY_TEST: ${{ inputs.every_test }}
         run: |
           # a run killed in its second stage still reports what the first one caught (#3464)
-          ../scripts/mutants-two-stage --merge "$RUNNER_TEMP/out" || true
+          every=()
+          [ "$EVERY_TEST" != true ] || every=(--every-test)
+          ../scripts/mutants-two-stage --merge ${every[@]+"${every[@]}"} "$RUNNER_TEMP/out" || true
           out="$RUNNER_TEMP/out/mutants.out"
           {
             echo "### Linux mutants ${MODULE:-keys} shard $SHARD"
             echo "listed (the whole module, all shards): $(wc -l < "$RUNNER_TEMP/list.txt" 2> /dev/null | tr -d ' ')"
             echo
-            echo 'If caught + missed + unviable + timeout is below listed, the run was cut short: its survivors are incomplete.'
+            echo 'If caught + missed + unviable + timeout + unchecked is below listed, the run was cut short: its survivors are incomplete.'
             echo
             if [ -d "$out" ]; then
-              for f in caught missed unviable timeout; do
+              for f in caught missed unviable timeout unchecked; do
                 printf '%s: %s\n\n' "$f" "$(wc -l < "$out/$f.txt" 2> /dev/null || echo 0)"
               done
               echo 'Survivors (missed.txt):'

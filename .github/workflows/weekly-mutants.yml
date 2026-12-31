@@ -62,6 +62,8 @@ jobs:
       module: security
       since: ${{ needs.range.outputs.base }}
       shards: ${{ inputs.shards || needs.range.outputs.shards }}
+      # what the unit tests miss runs again against every test before it is reported (#3488, owner decision 2026-12-31)
+      every_test: true
 
   report:
     needs: [range, mutants]

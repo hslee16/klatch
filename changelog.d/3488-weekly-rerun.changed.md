@@ -1,0 +1,1 @@
+- The weekly mutation run reruns what the unit tests miss against every test before reporting it, and lists as unchecked anything that stage did not finish.
