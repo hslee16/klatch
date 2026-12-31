@@ -1,0 +1,1 @@
+- The gate script tests give the mutation runner a stand-in `rustc`, so the nightly run passes again (#3470).
