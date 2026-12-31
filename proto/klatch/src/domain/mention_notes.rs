@@ -143,8 +143,14 @@ pub fn is_gone(m: &MemberInfo, now: i64) -> bool {
 
 /// Whether `m` has no live session to read a post: it is gone (see `is_gone`), or its persistent seat has no holder
 /// (#2771). A holder whose lease lapsed is judged by the member's own liveness, so a quiet session is not called gone.
+/// A record that never saw the member (a dm room it has not read) does not outweigh a live holder of its seat (#3474).
 pub fn no_live_session(m: &MemberInfo, now: i64) -> bool {
-    is_gone(m, now) || m.seat.as_ref().is_some_and(|s| s.holder.is_empty())
+    let done = m.status.as_deref().is_some_and(|s| s.starts_with("done"));
+    let holder = m.seat.as_ref().map(|s| (s.holder.is_empty(), s.live));
+    if m.last_seen == NEVER_SEEN && !done && holder == Some((false, true)) {
+        return false;
+    }
+    is_gone(m, now) || holder.is_some_and(|(unheld, _)| unheld)
 }
 
 /// The live members in the same place as `m` (same repository and directory name), as a labelled guess at who
@@ -170,7 +176,7 @@ pub fn gone_note(m: &MemberInfo, members: &[MemberInfo], now: i64) -> Option<Str
     }
     let state = match m.status.as_deref() {
         Some(s) if s.starts_with("done") => format!("said done {}", ago(m, now)),
-        _ if m.last_seen == NEVER_SEEN => "has never been seen".to_string(),
+        _ if m.last_seen == NEVER_SEEN => "has not been seen in a room you share".to_string(),
         _ => format!(
             "was last seen {} ago",
             age_phrase(secs_between(now, m.last_seen))
@@ -414,5 +420,23 @@ mod tests {
         let members = [m];
         assert!(mention_notes("@landing hi", "me", &members, NOW).is_empty());
         assert_eq!(gone_mentions("@landing hi", "me", &members, NOW).len(), 1);
+    }
+
+    #[test]
+    fn a_live_seat_is_not_called_gone_by_a_record_that_never_saw_it() {
+        // the row a dm room has for a member that has not read it yet (#3474)
+        let m = persistent(member("landing", NEVER_SEEN), "s1", true);
+        assert!(gone_note(&m, &[], NOW).is_none());
+        assert!(addressee_state(&m, NOW).is_none());
+    }
+
+    #[test]
+    fn a_never_seen_member_is_said_to_be_unseen_only_in_the_senders_rooms() {
+        let note = gone_note(&member("bob", NEVER_SEEN), &[], NOW).unwrap();
+        assert!(
+            note.contains("has not been seen in a room you share"),
+            "{note}"
+        );
+        assert!(!note.contains("never been seen"), "{note}");
     }
 }

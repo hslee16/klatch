@@ -4,25 +4,29 @@ use super::*;
 
 /// The note (#2841) that the addressee of a dm is not running, on standard error: it said done or has no live
 /// session. At most once per five minutes per sender per addressee: an earlier dm of the sender in the room within
-/// that time already drew it. A member found in no room the caller can see says nothing.
-pub(super) fn dm_note(ctx: &Ctx, member: &str, room: &str, seq: i64) {
+/// that time already drew it. A member found in no room the caller can see says nothing. Returns the record of a
+/// member that is running, so that `state_note` speaks from the same read and cannot contradict this one (#3474).
+pub(super) fn dm_note(
+    ctx: &Ctx,
+    member: &str,
+    room: &str,
+    seq: i64,
+) -> Option<klatch::domain::MemberInfo> {
     let t = ctx.t;
     let all = visible_members(t);
-    let Some(m) = latest_record(&all, member) else {
-        return;
-    };
+    let m = latest_record(&all, member)?;
     let Some(note) = klatch::domain::gone_note(&m, &all, ctx.now) else {
-        return;
+        return Some(m);
     };
     if !told_recently(t, room, (ctx.me, ctx.now), |msg| msg.seq != seq) {
         eprintln!("{note}");
     }
+    None
 }
 
 /// What klatch saw of the addressee of a private ask that is still running (#3252); a gone one is `dm_note`'s.
-pub(super) fn state_note(t: &dyn Transport, member: &str, now: i64) {
-    let found = latest_record(&visible_members(t), member);
-    if let Some(state) = found.and_then(|m| klatch::domain::addressee_state(&m, now)) {
+pub(super) fn state_note(running: Option<klatch::domain::MemberInfo>, now: i64) {
+    if let Some(state) = running.and_then(|m| klatch::domain::addressee_state(&m, now)) {
         eprintln!("{state}");
     }
 }
