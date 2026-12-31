@@ -133,6 +133,46 @@ fn with_no_typed_name_other_sessions_keep_the_name_they_had() {
     assert!(!got.contains(&"shop".into()), "{got:?}");
 }
 
+/// A session that asked for no number is not renamed from its launch either.
+#[test]
+fn with_no_typed_name_a_session_that_opted_out_takes_no_repository_name() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "cli", "shop-3c", "auto");
+    let args = ["--discover", "hook", "--event", "SessionStart"];
+    let mut c = h.command_at("unused", &args, &h.0, &h.0);
+    named(&mut c, None);
+    let input = r#"{"session_id":"sess-a","hook_event_name":"SessionStart","source":"startup"}"#;
+    let mut child = c
+        .env("KLATCH_SEAT", "ephemeral")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap();
+    let got = members(&h);
+    assert!(!got.contains(&"shop".into()), "{got:?}");
+}
+
+/// Only a hook or the channel names a session from its launch: a command that names nobody does not.
+#[test]
+fn a_command_with_no_typed_name_takes_no_repository_name() {
+    let h = Home::new().with_store();
+    record(&h, 900_001, "sess-a", "cli", "shop-3c", "auto");
+    let args = ["--discover", "post", "lobby", "who am I"];
+    let mut c = h.command_at("unused", &args, &h.0, &h.0);
+    named(&mut c, None);
+    c.env("CLAUDE_CODE_SESSION_ID", "sess-a").output().unwrap();
+    let got = members(&h);
+    assert!(!got.contains(&"shop".into()), "{got:?}");
+}
+
 #[test]
 fn a_desktop_app_session_with_no_typed_name_takes_the_repository_name() {
     let h = Home::new().with_store();

@@ -102,6 +102,17 @@ impl MemberAttrs {
 mod tests {
     use super::*;
 
+    /// What an overlap note is about (#3062): a path, never a room-wide name or another reserved word.
+    #[test]
+    fn a_path_is_named_and_a_reserved_word_is_not() {
+        for path in ["src/a.rs", "a.rs", "dir/a:b.rs", "docs/"] {
+            assert!(names_a_path(path), "{path}");
+        }
+        for word in ["ask:3", "ticket:5", "role:steward", "ask:3/x", crate::domain::MERGE_CLAIM] {
+            assert!(!names_a_path(word), "{word}");
+        }
+    }
+
     /// The old character-class form of `valid_scope`, the reference the byte form must match (#657).
     fn valid_scope_by_chars(s: &str) -> bool {
         !s.is_empty()
