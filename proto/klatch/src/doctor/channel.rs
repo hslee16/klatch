@@ -51,7 +51,12 @@ pub(super) fn parse_entry(text: &str) -> Option<Entry> {
 }
 
 /// Add one line for the klatch MCP entry, if there is one.
-pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>, do_not_track: Option<&str>) {
+pub(super) fn check_channel(
+    r: &mut Report,
+    claude: Option<&Path>,
+    do_not_track: Option<&str>,
+    settings_name: Option<&str>,
+) {
     let Some(entry) = klatch_entry(claude) else {
         return;
     };
@@ -66,6 +71,56 @@ pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>, do_not_track:
         );
     }
     report_start(r, &entry);
+    report_name(r, &entry, settings_name);
+}
+
+/// The member the project's settings name (`env.KLATCH_NAME`, the local file first): what its hooks act as.
+pub(super) fn settings_name(project_dir: &Path) -> Option<String> {
+    ["settings.local.json", "settings.json"]
+        .iter()
+        .find_map(|file| {
+            let path = project_dir.join(".claude").join(file);
+            let settings = crate::init::read_settings(&path).ok()??;
+            Some(
+                settings
+                    .get("env")?
+                    .get("KLATCH_NAME")?
+                    .as_str()?
+                    .to_string(),
+            )
+        })
+}
+
+/// A warning when the entry watches another member than the settings name (#3499): nothing sent to the settings' name
+/// is pushed.
+fn report_name(r: &mut Report, entry: &Entry, settings_name: Option<&str>) {
+    let value = |key: &str| {
+        entry
+            .env
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    };
+    let (Some(watched), Some(own)) = (value("KLATCH_NAME"), settings_name) else {
+        return;
+    };
+    if watched == own || !klatch::domain::valid_name(own) {
+        return;
+    }
+    let home = match value("KLATCH_HOME") {
+        Some(h) => format!("KLATCH_HOME={} ", klatch::domain::shown(h)),
+        None => String::new(),
+    };
+    r.add(
+        Status::Warn,
+        format!(
+            "channel: the klatch MCP entry watches {} but this project's settings name {own}: messages to {own} are not pushed",
+            klatch::domain::shown(watched)
+        ),
+        Some(&format!(
+            "`claude mcp remove klatch`, then `{home}klatch init --channel --name {own}` here, and restart the session"
+        )),
+    );
 }
 
 /// The klatch MCP entry of the `claude` on PATH, or `None` when there is no `claude`, it does not answer in time, or
@@ -171,7 +226,7 @@ mod tests {
     #[test]
     fn no_claude_says_nothing() {
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, None, None);
+        check_channel(&mut r, None, None, None);
         assert!(r.lines.is_empty());
     }
 
@@ -180,7 +235,7 @@ mod tests {
         let d = TestDir::new("doc-chan-none");
         let claude = script(&d, "claude", "exit 1");
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude), None);
+        check_channel(&mut r, Some(&claude), None, None);
         assert!(r.lines.is_empty());
     }
 
@@ -201,7 +256,7 @@ mod tests {
             ),
         );
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude), None);
+        check_channel(&mut r, Some(&claude), None, None);
         assert!(r.lines[0].0 == Status::Warn, "{}", lines(&r));
         assert!(lines(&r).contains("server cannot start"), "{}", lines(&r));
         assert!(lines(&r).contains("no member name given"), "{}", lines(&r));
@@ -224,7 +279,7 @@ mod tests {
             ),
         );
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude), None);
+        check_channel(&mut r, Some(&claude), None, None);
         assert!(r.lines[0].0 == Status::Ok, "{}", lines(&r));
     }
 
@@ -241,7 +296,7 @@ mod tests {
             ),
         );
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude), Some("1"));
+        check_channel(&mut r, Some(&claude), Some("1"), None);
         let text = lines(&r);
         assert!(
             text.contains("DO_NOT_TRACK") && text.contains("can start"),
@@ -263,12 +318,42 @@ mod tests {
             ),
         );
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude), None);
+        check_channel(&mut r, Some(&claude), None, None);
         assert!(r.lines[0].0 == Status::Warn, "{}", lines(&r));
         let text = lines(&r);
         assert!(
             text.contains(&server.display().to_string()) && text.contains("does not exist"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn an_entry_that_watches_another_name_than_the_settings_is_a_warning() {
+        let d = TestDir::new("doc-chan-name");
+        std::fs::create_dir_all(d.join(".claude")).unwrap();
+        let file = d.join(".claude/settings.local.json");
+        std::fs::write(&file, r#"{"env":{"KLATCH_NAME":"localrig2"}}"#).unwrap();
+        assert_eq!(settings_name(&d).as_deref(), Some("localrig2"));
+        let server = script(&d, "klatch-server", "echo ok; exit 0");
+        let claude = script(
+            &d,
+            "claude",
+            &format!(
+                "printf '  Command: {}\\n  Args: channel\\n  Environment:\\n    KLATCH_HOME=/h\\n    KLATCH_NAME=localrig\\n'",
+                server.display()
+            ),
+        );
+        let mut r = Report { lines: vec![] };
+        check_channel(&mut r, Some(&claude), None, Some("localrig2"));
+        let out = lines(&r);
+        assert!(out.contains("watches localrig"), "{out}");
+        assert!(r.lines.iter().any(|l| l.0 == Status::Warn), "{out}");
+        let mut same = Report { lines: vec![] };
+        check_channel(&mut same, Some(&claude), None, Some("localrig"));
+        assert!(
+            same.lines.iter().all(|l| l.0 == Status::Ok),
+            "{}",
+            lines(&same)
         );
     }
 }

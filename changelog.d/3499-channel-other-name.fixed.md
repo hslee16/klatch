@@ -1,0 +1,1 @@
+- A session whose channel server watches another member name than its own (after a rename in the settings, which leaves the MCP entry's `KLATCH_NAME` behind) is now told once, with the command that fixes it, and `klatch doctor` warns when the entry and the project settings name different members (#3499).
