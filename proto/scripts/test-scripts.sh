@@ -122,6 +122,21 @@ if FAKE_CHEAP_FAIL=b GATE_CHEAP_LIST_RUNNER="$work/cheap-stub" GATE_FULL=1 run_g
 elif ! grep -q "start c" "$work/log" && grep -q "end a" "$work/log"; then ok "a failing cheap check fails the gate and the later pairs do not start (#3105)"
 else bad "cheap fail: $(tr '\n' ' ' < "$work/log")"; fi
 
+# #3498: the fragment format checks of the list run before the first Rust step, once, so a bad fragment fails in seconds.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "FRAGMENTS $1" >> "$FAKE_LOG"\n[ -z "$FAKE_FRAGMENTS_FAIL" ] || { echo "stub bad fragment"; exit 1; }\n' > "$work/demo-fragments.sh"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = --list ] && { echo "%s check"; exit 0; }\n' "$work/demo-fragments.sh" > "$work/fragment-list"
+chmod +x "$work/demo-fragments.sh" "$work/fragment-list"
+if GATE_CHEAP_LIST_RUNNER="$work/fragment-list" GATE_FULL=1 run_gate "" \
+  && [ "$(grep -c '^FRAGMENTS check' "$work/log")" -eq 1 ] && [ "$(grep -E '^(FRAGMENTS|fmt)' "$work/log" | sed -n 1p)" = "FRAGMENTS check" ]; then
+  ok "the fragment checks run before the first Rust step, and only once (#3498)"
+else bad "fragments first: $(tr '\n' ' ' < "$work/log") // $(tail -5 "$work/out")"; fi
+if FAKE_FRAGMENTS_FAIL=1 GATE_CHEAP_LIST_RUNNER="$work/fragment-list" GATE_FULL=1 run_gate ""; then bad "the gate passed with a bad fragment"
+elif grep -q "stub bad fragment" "$work/out" && grep -q "FAILED before step 1: fragment format" "$work/out" && ! grep -q "^fmt" "$work/log"; then
+  ok "a bad fragment fails the gate before any Rust step (#3498)"
+else bad "fragment fail: $(tr '\n' ' ' < "$work/log") // $(tail -5 "$work/out")"; fi
+
 # GATE_CHECK_TIMES=<file> (#3105, #3125): one tab separated line per check run through the watchdog, so step 11 can be read
 # check by check: seconds, exit status, one minute load average, the command. Off when unset.
 rm -f "$work/ctimes"

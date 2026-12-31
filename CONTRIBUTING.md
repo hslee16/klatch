@@ -175,6 +175,8 @@ minutes together) are ONE list, `release/cheap-checks.list`, that both the gate 
 `release/run-cheap-checks.sh` (#2185), so a pull request that turns the gate red on one of them turns CI red; before that
 CI ran only some, and two red gates merged green. A new `release/check-*.sh` or `release/test-*.sh` goes in that list, or
 in `release/cheap-checks.gate-only` with the reason CI cannot run it; `release/check-cheap-checks.sh` fails otherwise.
+The gate runs the list's three fragment format checks (`release/*-fragments.sh check`) before its first step, so a badly
+formed fragment fails in seconds, and leaves them out of step 11 (#3498); CI runs the whole list.
 To run the gate automatically before every push, opt in with
 `proto/scripts/install-git-hook` (it writes a pre-push hook, never touches a hook it did not write, and
 `--uninstall` removes it; `git push --no-verify` skips it). Nothing installs the hook for you.
