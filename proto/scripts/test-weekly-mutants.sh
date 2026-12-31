@@ -110,7 +110,7 @@ if grep -q "github.event_name != 'schedule' || github.repository == 'hslee16/kla
 
 union="$("$here/mutants" --globs security 2> /dev/null | sort)"
 each="$(for m in gateway-policy domain-security gateway-claims keys custody store-crypto store-claims archive; do "$here/mutants" --globs "$m"; done | sort -u)"
-if [ -n "$union" ] && [ "$union" = "$each" ] && "$here/mutants" --targets security | grep -q -- '--bin=klatch' \
+if [ -n "$union" ] && [ "$union" = "$each" ] && grep -q -- '--bin=klatch' <<< "$("$here/mutants" --targets security)" \
   && [ -n "$("$here/mutants" --filters security)" ]; then
   ok "the module security is every module of the table"; else bad "--globs security: $union"; fi
 
