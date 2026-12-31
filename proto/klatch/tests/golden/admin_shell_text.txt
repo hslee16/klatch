@@ -1,6 +1,7 @@
 ### shell, wrong passphrase
 admin passphrase to approve `open an admin shell: an unlock window for ALL admin and launcher commands [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+checked against the store <HOME>/rooms.db; if it is forgotten, `klatch admin reset-passphrase` on that store sets a new one with its recovery code
 (ended: refused)
 
 ### shell, right passphrase, lines typed
