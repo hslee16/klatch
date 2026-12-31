@@ -611,6 +611,12 @@ exit 0
 SH
 chmod +x "$mshim/cargo-mutants"
 cp "$mshim/cargo-mutants" "$mshim/cargo"
+# the runner asks rustc for the host to put tests under mem-guard (#3457); PATH here has no toolchain
+cat > "$mshim/rustc" <<'SH'
+#!/bin/sh
+echo "host: x86_64-unknown-linux-gnu"
+SH
+chmod +x "$mshim/rustc"
 short="$(mktemp -d /tmp/klt.XXXXXX)"
 env HOME="$work" PATH="$mshim:/usr/bin:/bin" TMPDIR="$short" MSHIM_LOG="$work/mlog" MUTANTS_MIN_FREE_GB=0 MUTANTS_DIR="$work/mdir" "$mutants" gateway-policy > "$work/out" 2>&1
 seen="$(cat "$work/mlog" 2> /dev/null)"
