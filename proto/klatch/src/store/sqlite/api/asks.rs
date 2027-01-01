@@ -192,7 +192,19 @@ impl AskStore for SqliteStore {
     }
 
     fn ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
-        self.do_ask_routes(room)
+        self.do_ask_routes(room, true)
+    }
+
+    fn open_ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
+        self.do_ask_routes(room, false)
+    }
+
+    fn open_route_events(&self, room: &str) -> Result<Vec<(i64, String, i64)>> {
+        self.rows(
+            "SELECT seq,outcome,ts FROM ask_route_events e WHERE room=?1 AND NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=e.room AND s.seq=e.seq AND s.ask=e.seq) ORDER BY seq,ts,outcome",
+            params![room],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
     }
 
     fn note_route_outcome(

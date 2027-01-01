@@ -37,7 +37,7 @@ impl<S: Store> Gateway<S> {
         if due.is_empty() {
             return Ok(());
         }
-        let events = self.store.route_events(room)?;
+        let events = self.store.open_route_events(room)?;
         for q in due {
             if !events.iter().any(|(s, o, _)| *s == q.seq && o == ESCALATED) {
                 self.escalate_question(room, &q, now)?;

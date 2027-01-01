@@ -106,6 +106,12 @@ fn closed_asks(w: &World) -> Res {
                 timed(w, &["hook", "--event", "SessionStart"], nothing)?,
             ),
         ];
+        if let Ok(out) = std::env::var("TMP_TRACE_OUT") {
+            let f = format!("{out}.{closed}");
+            let t = Instant::now();
+            w.run_env("viewer", &hook, &[("KLATCH_SQLTRACE", &f)]);
+            eprintln!("traced hook closed={closed} ms={:.1}", ms(t));
+        }
         let mut line = format!("closed_asks closed={closed}");
         for (name, (time, bytes)) in reads {
             line.push_str(&format!(" {name}_ms={time:.1} {name}_bytes={bytes}"));

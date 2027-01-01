@@ -176,7 +176,7 @@ impl<S: Store> Gateway<S> {
         let room = asks.room;
         let mine: Vec<i64> = self
             .store
-            .ask_routes(room)?
+            .open_ask_routes(room)?
             .into_iter()
             .filter(|r| r.member == member)
             .map(|r| r.seq)
@@ -238,7 +238,7 @@ impl<S: Store> Gateway<S> {
 
     fn try_sweep(&self, open: &RoomAsks) -> Result<()> {
         let room = open.room;
-        let events = self.store.route_events(room)?;
+        let events = self.store.open_route_events(room)?;
         if events.is_empty() || !self.routing_on(room)? {
             return Ok(());
         }

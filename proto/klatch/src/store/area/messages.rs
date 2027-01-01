@@ -121,6 +121,13 @@ pub trait MessageStore {
         self.words(room, &crate::domain::ASK_WORDS)
     }
 
+    /// The words the questions of a room are folded from: `words` for the question words, where a store with state
+    /// about ended asks may leave out what cannot matter to a question (#2973). Folding either must give the same
+    /// questions.
+    fn question_words(&self, room: &str) -> Result<Vec<Message>> {
+        self.words(room, &crate::domain::QUESTION_WORDS)
+    }
+
     /// A number that differs from an earlier answer whenever another connection committed in between (#616). It says
     /// only that something changed, never what, so it reveals nothing a poll would not check. The default has none,
     /// and a waiter then polls on a timer.

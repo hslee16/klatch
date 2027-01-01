@@ -3,7 +3,7 @@
 use super::super::messaging::View;
 use super::super::schema::{POSTS_SINCE_SQL, WORD_HEAD};
 use super::super::{MESSAGE_COLUMNS, SqliteStore, be};
-use crate::domain::{ASK_WORDS, Message, Posted, Result};
+use crate::domain::{ASK_WORDS, Message, Posted, QUESTION_PREFIX, QUESTION_WORDS, Result};
 use crate::keys::TEXT_PREFIX;
 use crate::store::{MessageStore, Shown};
 use crate::store::{NewMessage, Seat, Seq};
@@ -83,6 +83,17 @@ impl SqliteStore {
         let sql = sql.replace(
             " ORDER BY +seq",
             " AND NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=messages.room AND s.seq=messages.seq) ORDER BY +seq",
+        );
+        (sql, args)
+    }
+
+    /// `words` for the question words, without those of an ended ask (#2973). An ask that may have promoted a
+    /// question is read even when it ended.
+    fn question_words_sql<'a>(&self, room: &'a str, held: &'a [String]) -> (String, Vec<&'a str>) {
+        let (sql, args) = self.words_sql(room, &QUESTION_WORDS, held);
+        let sql = sql.replace(
+            " ORDER BY +seq",
+            " AND (instr(body,'(from question #')>0 OR NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=messages.room AND s.seq=messages.seq)) ORDER BY +seq",
         );
         (sql, args)
     }
@@ -196,6 +207,15 @@ impl MessageStore for SqliteStore {
     fn open_ask_words(&self, room: &str) -> Result<Vec<Message>> {
         let held = self.held_labels();
         self.matching(self.open_words_sql(room, &held), &ASK_WORDS)
+    }
+
+    fn question_words(&self, room: &str) -> Result<Vec<Message>> {
+        // most rooms have no question: their asks and answers are then not read at all (#2973)
+        if self.words(room, &[QUESTION_PREFIX])?.is_empty() {
+            return Ok(Vec::new());
+        }
+        let held = self.held_labels();
+        self.matching(self.question_words_sql(room, &held), &QUESTION_WORDS)
     }
 
     fn message_room(&self, id: &str) -> Result<Option<String>> {
