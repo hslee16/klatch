@@ -13,6 +13,11 @@
 # .codescene/, wire/ or fixtures/, none is a manifest or toolchain file, and no script of proto/scripts or install/ (other than a Markdown file or
 # its own test) names the path. Anything unclear is "yes".
 #
+# --gate-scripts (#3496) asks whether the gate's own tests (test-scripts.sh) must run: `gate-scripts: yes (<why>)` when a changed
+# file is gate, gate-scope, lowload.sh or test-scripts.sh, or is under proto/scripts or release/ (not Markdown) and test-scripts.sh
+# names it; `gate-scripts: no (<why>)` otherwise, including when there is no difference (the nightly on main runs the tests
+# itself). --full does not change this answer. Anything it cannot work out is "yes".
+#
 # The files compared are the commits since the merge base with origin/main (the commit CI will see); --base and --head name
 # another pair (a replay over merged pull requests uses them). It answers "no" only when EVERY changed file is independent of Rust. A file is independent when it is outside the
 # roots Rust builds or reads (proto/, .github/, release/, install/, fixtures/, wire/, Cargo and toolchain files, and any file
@@ -31,6 +36,7 @@ full=0
 tools=0
 suites=0
 unmapped=0
+gate_scripts=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) repo="${2:-}"; shift 2 ;;
@@ -40,7 +46,8 @@ while [ $# -gt 0 ]; do
     --tools) tools=1; shift ;;
     --suites) suites=1; shift ;;
     --unmapped) unmapped=1; shift ;;
-    -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --gate-scripts) gate_scripts=1; shift ;;
+    -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-scope: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -71,18 +78,34 @@ if [ "$unmapped" -eq 1 ]; then
 fi
 
 yes() {
+  if [ "$gate_scripts" -eq 1 ]; then echo "gate-scripts: yes ($1)"; exit 0; fi
   if [ "$suites" -eq 1 ]; then echo "suites: all ($1)"; exit 0; fi
   if [ "$tools" -eq 1 ]; then echo "tools: yes ($1)"; else echo "rust: yes ($1)"; fi
   exit 0
 }
 
-if [ "$full" -eq 1 ] || [ "${GATE_FULL:-0}" = 1 ]; then yes "full run asked for"; fi
+if [ "$gate_scripts" -eq 0 ] && { [ "$full" -eq 1 ] || [ "${GATE_FULL:-0}" = 1 ]; }; then yes "full run asked for"; fi
 git -C "$repo" rev-parse --git-dir > /dev/null 2>&1 || yes "not a git repository, so a full run"
 if [ -z "$base" ]; then
   base="$(git -C "$repo" merge-base "$head" origin/main 2> /dev/null)" || yes "no origin/main to compare with, so a full run"
 fi
 git -C "$repo" rev-parse --verify --quiet "$base^{commit}" > /dev/null 2>&1 || yes "base $base not found, so a full run"
-files="$(git -C "$repo" diff --name-only "$base" "$head" 2> /dev/null)" || yes "could not list the changed files, so a full run"
+# --no-renames: a script moved away counts under its old name too
+files="$(git -C "$repo" diff --no-renames --name-only "$base" "$head" 2> /dev/null)" || yes "could not list the changed files, so a full run"
+if [ "$gate_scripts" -eq 1 ]; then
+  tests="$repo/proto/scripts/test-scripts.sh"
+  while IFS= read -r f; do
+    case "$f" in
+      proto/scripts/gate | proto/scripts/gate-scope | proto/scripts/lowload.sh | proto/scripts/test-scripts.sh) yes "$f changed" ;;
+      *.md) ;;
+      proto/scripts/* | release/*)
+        name="${f##*/}"
+        grep -qE -- "/${name//./\\.}([^A-Za-z0-9_.-]|\$)" "$tests" 2> /dev/null && yes "$f changed, which test-scripts.sh runs or reads" ;;
+    esac
+  done <<< "$files"
+  echo "gate-scripts: no (no gate script among the changed files)"
+  exit 0
+fi
 [ -n "$files" ] || yes "no changed files to classify, so a full run"
 
 if [ "$tools" -eq 1 ]; then

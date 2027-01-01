@@ -142,6 +142,23 @@ case "$tools_line" in
   "tools: yes ("*")") echo "gate: scope: $tools_line" ;;
 esac
 export GATE_SKIP_SCRIPT_TESTS="$tools_skip"
+# #3496: a change to a gate script also runs the gate's own tests (test-scripts.sh) in step 11; they otherwise run only in the
+# nightly. Only an exact "gate-scripts: no (...)" leaves them out. A gate started by those tests never starts them again.
+gate_tests=0
+gate_line=""
+[ -x "$scope_cmd" ] && gate_line="$("$scope_cmd" --gate-scripts 2> /dev/null)"
+gate_line="${gate_line%%$'\n'*}"
+case "$gate_line" in
+  "gate-scripts: no ("*")") ;;
+  *)
+    case "$gate_line" in "gate-scripts: yes ("*")") ;; *) gate_line="gate-scripts: yes (the scope answer could not be read)" ;; esac
+    if [ -n "${KLATCH_IN_TEST_SCRIPTS:-}" ]; then
+      echo "gate: scope: $gate_line, but this gate is already running inside test-scripts.sh, so it is not started again"
+    else
+      gate_tests=1
+      echo "gate: scope: $gate_line (step 11 also runs proto/scripts/test-scripts.sh)"
+    fi ;;
+esac
 # #3113: with the Rust steps skipped, a suite (a step, or a group of step 11) may be one the change cannot reach
 # (release/suite-map.list). Only an exact "suites: skip <names> (...)" skips; any other answer runs them all.
 suite_skip=" "
@@ -463,7 +480,18 @@ repo_checks() {
 if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then
   echo "gate: warning: GATE_REPO_CHECKS_RUNNER is set (a test seam); the release and shell checks are replaced by $GATE_REPO_CHECKS_RUNNER"
 fi
-step "release and shell checks"     no    "$root" repo_checks
+# gate_script_tests (#3496): about 8 minutes, so its watchdog is longer than the one of the other checks. The tests start gates
+# of their own, which must not inherit this run's settings. GATE_SCRIPT_TESTS_RUNNER is a test seam.
+gate_script_tests() {
+  [ "$gate_tests" = 1 ] || return 0
+  local check_timeout="$check_timeout"
+  [ "$check_timeout" -ge 1800 ] || check_timeout=1800
+  check env -u GATE_SKIP_SCRIPT_TESTS -u GATE_SKIP_SUITES -u GATE_FULL -u GATE_LOG -u GATE_TIMES -u GATE_CHECK_TIMES \
+    -u GATE_CHECK_TIMEOUT_SECS -u GATE_SCOPE_RUNNER -u HEGEL_SEED -u HEGEL_TEST_CASES \
+    "${GATE_SCRIPT_TESTS_RUNNER:-proto/scripts/test-scripts.sh}"
+}
+checks_and_gate_tests() { repo_checks && gate_script_tests; }
+step "release and shell checks"     no    "$root" checks_and_gate_tests
 
 # The coordbench tests (#1471): CI runs none of them, and a failing one sat on main unnoticed. Local gate only (the owner's
 # decision, CI stays light). The fast subset skips the ten slowest modules (the full suite takes about ten minutes; the full

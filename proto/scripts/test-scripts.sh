@@ -10,6 +10,8 @@ gate="$here/gate"
 # shellcheck source=proto/scripts/lowload.sh
 . "$here/lowload.sh"
 lowload_apply
+# #3496: a gate started from here must not start these tests again
+export KLATCH_IN_TEST_SCRIPTS=1
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-gate-test.XXXXXX")"
 # shellcheck disable=SC2016
 lowload_lock_trap 'rm -rf "$work"'
@@ -55,7 +57,7 @@ run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" GATE_CHEAP_LIST_RUNNER="${GATE_CHEAP_LIST_RUNNER:-}" FAKE_CHEAP_FAIL="${FAKE_CHEAP_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" GATE_CHEAP_LIST_RUNNER="${GATE_CHEAP_LIST_RUNNER:-}" FAKE_CHEAP_FAIL="${FAKE_CHEAP_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" GATE_SCRIPT_TESTS_RUNNER="${GATE_SCRIPT_TESTS_RUNNER:-}" KLATCH_IN_TEST_SCRIPTS="${KLATCH_IN_TEST_SCRIPTS-1}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
 
 # #3115: the gate skips the Rust steps for a change that cannot touch them. gate-scope is replaced by stubs that print its answer.
@@ -654,6 +656,28 @@ got="$(python3 -I "$ns" --main "$work/ns/main.rs" --patch "$work/ns/pr1.patch" 2
 if [ "$got" = "37" ]; then ok "next-schema: skips a number an open PR already added"; else bad "next-schema: with one PR gave '$got'"; fi
 got="$(python3 -I "$ns" --main "$work/ns/main.rs" --patch "$work/ns/pr1.patch" --patch "$work/ns/pr2.patch" 2>&1)"
 if [ "$got" = "38" ]; then ok "next-schema: counts only added lines, not removed ones"; else bad "next-schema: with two PRs gave '$got'"; fi
+
+# #3496: when a gate script changed, step 11 also runs these tests; a stub stands in for them and for gate-scope
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --gate-scripts) echo "gate-scripts: yes (stub: the gate changed)" ;; *) echo "rust: yes (stub)" ;; esac\n' > "$work/scope-gate-yes"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --gate-scripts) echo "gate-scripts: no (stub: none changed)" ;; *) echo "rust: yes (stub)" ;; esac\n' > "$work/scope-gate-no"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "SCRIPT-TESTS skip=${GATE_SKIP_SCRIPT_TESTS-unset} full=${GATE_FULL-unset}" >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL_SCRIPTS" ] || { echo "stub script test failure"; exit 1; }\n' > "$work/script-tests"
+chmod +x "$work/scope-gate-yes" "$work/scope-gate-no" "$work/script-tests"
+gate_tests() { # scope, in-test-scripts
+  FAKE_CHECKS_FAIL_SCRIPTS="${FAKE_CHECKS_FAIL_SCRIPTS:-}" GATE_FULL=0 GATE_SCOPE_RUNNER="$1" KLATCH_IN_TEST_SCRIPTS="$2" GATE_SCRIPT_TESTS_RUNNER="$work/script-tests" run_gate ""
+}
+if gate_tests "$work/scope-gate-yes" "" && [ "$(grep -c '^SCRIPT-TESTS skip=unset full=unset$' "$work/log")" -eq 1 ] && grep -q "gate: scope: gate-scripts: yes" "$work/out"; then
+  ok "a changed gate script makes step 11 run the script tests once, without the gate's own settings, and says so (#3496)"
+else bad "script tests not run: $(tr '\n' ' ' < "$work/log") // $(tail -5 "$work/out")"; fi
+if FAKE_CHECKS_FAIL_SCRIPTS=1 gate_tests "$work/scope-gate-yes" ""; then bad "the gate passed with failing script tests"
+elif grep -q "FAILED at step 11: release and shell checks" "$work/out" && grep -q "stub script test failure" "$work/out"; then ok "failing script tests fail the gate at step 11 (#3496)"
+else bad "script test failure: $(tail -8 "$work/out")"; fi
+if gate_tests "$work/scope-gate-no" "" && ! grep -q "^SCRIPT-TESTS" "$work/log"; then ok "no gate script changed: the script tests are not run (#3496)"
+else bad "ran without a change: $(tr '\n' ' ' < "$work/log")"; fi
+if gate_tests "$work/scope-gate-yes" 1 && ! grep -q "^SCRIPT-TESTS" "$work/log" && grep -q "already running inside test-scripts" "$work/out"; then ok "a gate started by the script tests does not start them again (#3496)"
+else bad "recursion: $(tr '\n' ' ' < "$work/log") // $(grep gate-scripts "$work/out")"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all gate script tests passed"; else echo "$fails gate script test(s) failed"; exit 1; fi

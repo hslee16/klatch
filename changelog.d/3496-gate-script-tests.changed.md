@@ -1,0 +1,1 @@
+- The gate also runs its own tests (`proto/scripts/test-scripts.sh`) when a change touches the gate or a script those tests use, instead of leaving such a break to the nightly run (#3496).
