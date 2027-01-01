@@ -1,4 +1,4 @@
-Figures for the README and a web page: ten tools compared (2027-01-01, ticket #3514)
+Figures for the README and a web page: figure tools compared (2027-01-01, ticket #3514)
 
 Two figures were built with each candidate: how agents coordinate through klatch, and an execution trace (a lane per
 agent with posts, direct messages, asks and claims over time). All trace data is synthetic. The sources and the gallery
@@ -51,6 +51,54 @@ What building them showed:
 Reduced motion: opened directly, the script-written and D2 files stop moving. Shown as an image in headless Chromium with
 the setting emulated, they kept moving; a real OS setting was not tried.
 
+### WebAssembly and Rust tools (added 2027-01-01)
+
+Two uses, which differ for the README. At build time a tool (WASM or native) runs in a generator and writes a static
+SVG, which the README can show. At run time the page downloads the WASM and runs it, which needs a script, so a README
+cannot (GitHub removes `script` tags, and an SVG shown as an image runs none).
+
+Build time, light variant, same two figures ("-" means the tool has no sensible way to draw it):
+
+| Tool | Architecture | Trace | Text at 343 | Notes |
+|---|---|---|---|---|
+| Graphviz, `@hpcc-js/wasm-graphviz` 1.32.2 (Apache-2.0) | 8.8 KB | - | 13.8 | same picture as viz-js from the same source |
+| Pikchr, `pikchr-js` 0.1.4 (0BSD) | 6.4 KB | 7.5 KB | 6.8, 6.5 | both figures; dark mode is a flag; coordinates by hand or PIC's relative placing |
+| Svgbob, `svgbob-wasm` 1.0.0 (Apache-2.0, 2022) | 6.3 KB | - | 14 | ASCII art in the source; a time axis in characters would round events to columns |
+| Typst with CeTZ 0.4.2, `typst.ts` 0.7.0 native compiler (Apache-2.0) | 179 KB | 103 KB | about 7.9 | text becomes glyph outlines: large, not selectable; the package is fetched from the Typst registry |
+| plotters 0.3.7 (Rust) | 6.5 KB | 6.5 KB | 8.1 | both figures; no curve or dash for SVG paths used here, so both were drawn by hand |
+| mermaid-rs-renderer 0.3.1 (Rust) | 7.0 KB | 25 KB, no time axis | 6.8, 5.2 | read `a["x"] ~~~ b["y"]` wrongly and printed the source inside boxes |
+| merman 0.14.0 (Rust) | 5.2 KB | 18 KB, no time axis | 8.5, 5.2 | drew the same Mermaid source correctly, with no browser |
+
+Run time. Payload is what the page must download; time is import to first trivial figure in headless Chromium on the
+development machine, from local files, three runs, so it leaves out the network:
+
+| Tool | Raw | gzip -9 | Load | Can draw the figures |
+|---|---|---|---|---|
+| Pikchr | 156 KB | 55 KB | 19 to 25 ms | both |
+| Svgbob | 460 KB | 154 KB | 35 to 42 ms | architecture |
+| Graphviz, viz-js | 1.5 MB | 490 KB | 69 to 99 ms | architecture |
+| Graphviz, hpcc | 830 KB | 643 KB | 82 ms | architecture |
+| D2 | 6.5 MB | 4.9 MB | 612 to 688 ms | both, trace without time |
+| Typst web compiler and renderer | 29 MB | 11 MB | not measured | both (not run in a browser) |
+| Rerun web viewer 0.47.0 (MIT) | 76 MB | 19.5 MB | 22 to 23 s, software GPU | both |
+| vegafusion-wasm | 18.5 MB | 4.8 MB | not measured | neither by itself: it transforms data for Vega |
+| Perspective (server, viewer, client WASM) | 5.4 MB | 5.4 MB | not measured | neither: a pivot table and its charts |
+
+- Rerun is the only one with a replay timeline built in, and it showed the trace well from a recording made with the
+  Python SDK. Its graph view laid the architecture out with overlapping boxes. The viewer reports usage data unless
+  turned off; outside requests were blocked in this test.
+- egui was not built: it draws to a canvas, gives no SVG, and needs the `wasm32-unknown-unknown` target, which is not
+  installed and is a change to the machine's toolchain. For scale only, its public demo's WASM is 12.1 MB (4.6 MB
+  compressed).
+- charming was not built: it writes ECharts options from Rust and draws with ECharts, so its output is the ECharts row.
+  Its server rendering embeds a JavaScript runtime.
+- Typst's time to first figure natively was 1.3 s with the package already fetched, then under 0.1 s.
+
+The recommendation does not change. A run-time WASM renderer costs more to download than these two figures are, and at
+build time the dependency-free script already produces the smallest adaptive output. If the generator should move into
+this Rust repository, writing the same SVG strings from Rust is a better fit than plotters. Pikchr is the one to
+consider for hand-written diagrams in other documents, and merman if Mermaid is ever rendered without a browser.
+
 ### Recommendation
 
 - README: the script that writes SVG. It is the smallest, needs no dependency, draws both figures including a real time
@@ -72,4 +120,5 @@ Use in the README once chosen:
 
 - Nothing was rendered on github.com itself, including whether `<picture>` there follows the GitHub theme or the system's.
 - Firefox, real Safari, a real phone and screen readers.
+- The Typst web compiler, vegafusion and Perspective in a browser; any run-time load over a real network or with a GPU.
 - The trace from real run data: it needs an exporter from room history, with names and message text removed.
