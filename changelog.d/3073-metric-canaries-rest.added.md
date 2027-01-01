@@ -1,0 +1,1 @@
+- coordbench: the remaining metric instruments (chain, claim policy, history analysis, injection streams, S6 recovery from streams and git, history overwrites, ask cross-check, critical path) have canaries, run before a real-driver suite.
