@@ -1,0 +1,1 @@
+- Test and experiment harnesses: the orphan guard no longer gives up when a tmux pane has not yet made its process group, so a harness killed just after starting one leaves no session behind (#3501).

@@ -90,6 +90,24 @@ class Orphans(unittest.TestCase):
         self.assertTrue(got, "the stand-in did not start: " + self.output())
         self.kill_and_check(parent, got)
 
+    def test_guard_waits_for_a_group_that_is_not_there_yet(self):
+        # #3501: tmux reports a pane's pid before the pane has made its own process group
+        guard = os.path.join(EXP, os.pardir, "proto", "klatch", "tests", "common", "orphan-guard.sh")
+        late = "import os, time; time.sleep(1); os.setsid(); time.sleep(60)"
+        for name, delay in (("watched one dies after the group is there", 2), ("watched one dies before it", 0.3)):
+            with self.subTest(name):
+                watch = subprocess.Popen(["sleep", "60"])
+                target = subprocess.Popen([sys.executable, "-c", late])
+                g = subprocess.Popen(["/bin/sh", guard, str(watch.pid), str(-target.pid), "60"])
+                for p in (watch, target, g):
+                    self.addCleanup(p.wait)
+                    self.addCleanup(p.kill)
+                time.sleep(delay)
+                watch.kill()
+                watch.wait()
+                self.assertEqual(target.wait(timeout=10), -signal.SIGKILL)
+                g.wait(timeout=10)
+
     def test_run_py_leaves_no_fake_agent(self):
         script = self.script("fake.json", '{"agents": {"a": [{"op": "hang"}], "b": [{"op": "hang"}]}}')
         p = self.harness([sys.executable, os.path.join(BENCH, "run.py"), "--fixture", "trivial", "--arm", "B0", "--runs",

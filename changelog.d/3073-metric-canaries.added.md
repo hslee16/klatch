@@ -1,0 +1,1 @@
+- coordbench: the metric instruments behind the run records (team and context counts, git history, lost edits, recovery time, asks, integration, store and scale figures) have canaries, and a run with a real driver records nothing when one fails (#3073).
