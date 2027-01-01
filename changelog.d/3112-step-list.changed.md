@@ -1,0 +1,1 @@
+- CONTRIBUTING.md lists the steps of a ticket in one table, each marked must or may (#3112).
