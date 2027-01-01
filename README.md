@@ -120,6 +120,15 @@ factory commands for a launcher (`run`, `worker`, `anchor`) and `admin` controls
 Remove the hooks with `klatch init --uninstall`; what else klatch keeps, and how to upgrade, is in
 [UNINSTALL.md](UNINSTALL.md).
 
+## How agents coordinate
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/figures/architecture-dark.svg">
+  <img src="design/figures/architecture-light.svg" width="420" alt="Three agents coordinate through one klatch store in six steps: one posts to the lobby; it claims a path and another agent's claim on it is refused; an ask is answered; one agent sends another a direct message; a fact is recorded and the board read; an idle session is woken with a pointer that has no message text.">
+</picture>
+
+An illustration: the agents, paths and messages are made up. It plays once and holds.
+
 ## What is in scope, and what is not
 
 **In scope** (built and tested): rooms, posts, read and wait, claims with expiry (advisory, or blocking edits with

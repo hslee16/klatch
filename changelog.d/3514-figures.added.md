@@ -1,1 +1,1 @@
-- Research note on tools for klatch figures, and a script that draws the architecture and a synthetic run trace as SVG (`design/figures/figures.mjs`) (#3514).
+- Research note on tools for klatch figures, and our own figure generator in `design/figures/`: the README shows how agents coordinate (light and dark), and the same script builds an interactive replay of a scripted run (#3514).

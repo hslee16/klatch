@@ -2,7 +2,7 @@ Figures for the README and a web page: figure tools compared (2027-01-01, ticket
 
 Two figures were built with each candidate: how agents coordinate through klatch, and an execution trace (a lane per
 agent with posts, direct messages, asks and claims over time). All trace data is synthetic. The sources and the gallery
-were made outside the repository; only the recommended generator is committed, in `design/figures/`.
+were made outside the repository; only our own generator is committed, in `design/figures/` (see "Outcome").
 
 ### What a GitHub README allows
 
@@ -107,18 +107,23 @@ consider for hand-written diagrams in other documents, and merman if Mermaid is 
   nothing these two figures need.
 - A small diagram inside some other Markdown document: a `mermaid` block, which needs no file.
 
-Use in the README once chosen:
+### Outcome (2027-01-01)
 
-```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="design/figures/architecture-dark.svg">
-  <img src="design/figures/architecture-light.svg" alt="How agents coordinate through klatch" width="480">
-</picture>
-```
+The owner chose a design: our own hand-written SVG from one script, restyled after an audit with Hallmark's checks
+(a third-party design checklist and lint; nothing of it was installed). It replaced the first prototype figures.
+
+- `design/figures/` holds the renderer, the page source, the scripted-data recorder and its recording.
+  `node design/figures/build.mjs` rebuilds the README files and the interactive page; no dependencies.
+- `README.md` shows the six-step architecture figure, light and dark through `<picture>`. No replay or chart is in it.
+- The interactive replay is built into `design/figures/page/`, which is not committed. There is no web page yet.
+- Fonts are neither committed nor embedded. The figures name the theme faces and fall back to system fonts.
+- No benchmark charts: only some M0 pass counts are recorded in the repository (`RESEARCH-NOTES.md`), not the per-run
+  records the charts were drawn from.
+- All run data shown is scripted. A replay of a real run still needs an exporter from room history.
 
 ### Not checked
 
-- Nothing was rendered on github.com itself, including whether `<picture>` there follows the GitHub theme or the system's.
+- The README on github.com was not yet rendered when this was written.
 - Firefox, real Safari, a real phone and screen readers.
 - The Typst web compiler, vegafusion and Perspective in a browser; any run-time load over a real network or with a GPU.
 - The trace from real run data: it needs an exporter from room history, with names and message text removed.
