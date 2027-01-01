@@ -142,7 +142,7 @@ impl World {
     }
 
     /// A member that is not the worker, by a typed name, over the same daemon.
-    fn peer(&self, name: &str) -> Client {
+    pub(crate) fn peer(&self, name: &str) -> Client {
         Client::connect_socket(&self.sock(), &Identity::name(name)).unwrap()
     }
 }
@@ -161,7 +161,7 @@ pub(crate) fn launcher() -> klatch::domain::Principal {
     klatch::domain::Principal::unattributed("launcher")
 }
 
-fn said(o: &Output) -> String {
+pub(crate) fn said(o: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&o.stdout),

@@ -1,0 +1,1 @@
+- `klatch stats --me` works through the daemon (`KLATCH_SOCKET`), with a new `self_stats` wire method that returns only the caller's own numbers; the protocol version is unchanged, and an older daemon refuses the method (#3066).

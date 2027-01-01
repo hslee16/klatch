@@ -20,6 +20,7 @@ mod prs;
 mod queue;
 mod receipt;
 mod room_stats;
+mod self_stats;
 mod tasks;
 
 /// What a narrowed view held back: the count and the newest seq, `None` when nothing (#673).

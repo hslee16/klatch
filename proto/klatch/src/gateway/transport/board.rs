@@ -26,6 +26,8 @@ pub trait Board {
     fn stuck(&self, room: &str) -> Result<Vec<crate::domain::StuckEvent>>;
     /// The counts of a room for a member of it (#3058): the room tier of the stats, counts only.
     fn room_stats(&self, room: &str) -> Result<crate::domain::RoomStats>;
+    /// The caller's own numbers (#3066): `room`, or every joined room.
+    fn self_stats(&self, room: Option<&str>) -> Result<crate::domain::SelfReport>;
     /// Whether `member` could answer open ask `ask` in `room` now, and every reason it could not (#671). A read only.
     fn could_answer(
         &self,
@@ -60,6 +62,9 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Board for Direct<S, G> {
     fn room_stats(&self, room: &str) -> Result<crate::domain::RoomStats> {
         self.gateway.room_stats(&self.principal, room)
     }
+    fn self_stats(&self, room: Option<&str>) -> Result<crate::domain::SelfReport> {
+        self.gateway.self_stats(&self.principal, room)
+    }
     fn could_answer(
         &self,
         room: &str,
@@ -81,6 +86,7 @@ impl Board for SharedTransport {
         open_questions(room: &str, all: bool) -> Result<Vec<crate::domain::OpenQuestion>>;
         stuck(room: &str) -> Result<Vec<crate::domain::StuckEvent>>;
         room_stats(room: &str) -> Result<crate::domain::RoomStats>;
+        self_stats(room: Option<&str>) -> Result<crate::domain::SelfReport>;
         could_answer(room: &str, member: &str, ask: i64) -> Result<crate::domain::CouldAnswer>;
     }
 }

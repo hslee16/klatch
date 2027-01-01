@@ -37,6 +37,11 @@ pub enum Call {
         room: Option<String>,
         json: bool,
     },
+    /// `stats --me`: the caller's own numbers.
+    SelfStats {
+        room: Option<String>,
+        json: bool,
+    },
     Post {
         room: String,
         body: String,
@@ -281,7 +286,7 @@ pub fn run_call(
             client.set_status(room, status)?;
             writeln!(out, "status set")?;
         }
-        Call::Join { .. } | Call::Board { .. } | Call::Claims { .. } => {
+        Call::Join { .. } | Call::Board { .. } | Call::Claims { .. } | Call::SelfStats { .. } => {
             rooms::run(client, call, now, out)?
         }
         Call::Dm { .. }
