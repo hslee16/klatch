@@ -472,3 +472,37 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   exclusive per path and an advisory claim held while its owner waits stalls everyone who needs one line. Put the change
   in a fragment file instead; the claim code has no append-only or section kind, by decision.
 - Releases: see [RELEASING.md](RELEASING.md); versions: [VERSIONING.md](VERSIONING.md).
+
+### The steps of a ticket (#3112)
+
+One list of what is done around the code, marked **must** or **may**. A "must" with a condition applies only then. The
+rule files named above and `proto/scripts/AGENT-PR-RULES.md` hold the detail; where they differ from this list, they win.
+"Feed" means a verified feed room (`gh-watch` up and shown as credentialed).
+
+| # | Step | Mark |
+|---|------|------|
+| 1 | History check before starting (`proto/scripts/ticket-start N`) | must |
+| 2 | Claim `ticket:N` and each file you rewrite, before the first edit | must, in a klatch room |
+| 3 | Post `working:`, `checkpoint:`, `parked:`, `status: done` | must, in a klatch room |
+| 4 | Commit before the gate (it refuses a dirty tree) | must |
+| 5 | `proto/scripts/gate` before the pull request | must |
+| 6 | Take the shared build lock (`proto/scripts/build-slot`) and wait for it | must |
+| 7 | Changelog fragment in `changelog.d/` | must for a user visible change, else may |
+| 8 | Design item in `design/items/` | must when the change records a decision |
+| 9 | Research note in `research/notes/` | must when there is research to record |
+| 10 | File a ticket for every bug, gap or limitation found, with `History checked:` | must |
+| 11 | Open the pull request naming the ticket (`Closes #N`, or `Part of #N` if it stays open) | must |
+| 11a | Post `pr: #PR` | must without a feed, else do not |
+| 11b | Claim `pr:PR --shared` and keep it renewed | must, in a klatch room |
+| 12 | Wait on one event with a timeout, never in a polling loop | must |
+| 13 | Wait for CI | must |
+| 14 | Post `ready: #PR` and release your claims | must, in a klatch room |
+| 15 | Merge (coordinator, or a builder told to) only when the checks are green; merge `main` in, never rebase | must |
+| 15a | `proto/scripts/fmt-after-merge` | must after a union merge |
+| 16 | Release `pr:PR --note merged` | must, in a klatch room |
+| 16a | Post `merged: #PR` | must without a feed, else do not |
+| 17 | Run the whole workspace tests and clippy before you push | must |
+| 18 | Run the bench after an epic, and extend it if the epic needs it | may |
+| 19 | Watch CI with a Monitor (the Claude Code form of step 12) | may |
+| 20 | A coordinator reads the lobby history now and then for klatch bugs | may |
+| 21 | A coordinator checks the machine's load before starting more builders | may |
