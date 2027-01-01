@@ -98,6 +98,11 @@ report success true true "$res"
 if wrote 'unchecked 1' && wrote 'replace z with w' && wrote 'Not checked against every test' && ! wrote "covered: $big"; then
   ok "a survivor the last stage could not check is listed and holds the mark"; else bad "unchecked: $(tr '\0' ' ' < "$tmp/calls")"; fi
 rm "$res/linux-mutants-out-1/unchecked.txt"
+printf 'klatch/src/keys/mod.rs:8:8: replace t with u\n' > "$res/linux-mutants-out-1/timeout.txt"
+report success true true "$res"
+if wrote 'Timed out' && wrote 'replace t with u' && wrote "covered: $big" && wrote 'state=open'; then
+  ok "a timeout is listed, reopens the ticket and does not hold the mark"; else bad "timeout: $(tr '\0' ' ' < "$tmp/calls")"; fi
+rm "$res/linux-mutants-out-1/timeout.txt"
 if grep -q 'every_test: true' "$workflow"; then ok "the weekly run reruns survivors against every test"; else bad "no every_test in the weekly run"; fi
 : > "$tmp/issues"
 report failure true true "$tmp/none"

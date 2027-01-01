@@ -210,9 +210,9 @@ every() { # plan-json: one run with --every-test; sets rc
   rc=$?
 }
 state() { echo "$rc/$(lines caught)/$(lines missed)/$(lines timeout)/$(lines unchecked)"; }
-every '[{"rc":2,"caught":["a"],"missed":["b","c","d"]},{"rc":2,"missed":["b","c","d"],"timeout":["t"]},{"rc":2,"caught":["b"],"missed":["c"],"timeout":["d"]}]'
-if [ "$(state)" = '2/a b /c /t /d ' ]; then
-  ok "a survivor the whole suite catches is not reported, and one that times out there is unchecked"; else bad "last stage: $(state) $(cat "$tmp/two-log")"; fi
+every '[{"rc":2,"caught":["a"],"missed":["b","c","d"]},{"rc":2,"missed":["b","c","d"],"timeout":["t"]},{"rc":2,"caught":["b"],"missed":["c"],"timeout":["d"]},{"rc":3,"timeout":["d"]}]'
+if [ "$(state)" = '2/a b /c /d t /' ]; then
+  ok "a survivor the whole suite catches is not reported, and one that times out there twice is a timeout"; else bad "last stage: $(state) $(cat "$tmp/two-log")"; fi
 got="$(sed -n 3p "$tmp/two-out/calls")"
 if ! grep -q -- 'cargo-test-arg\|--shard' <<< "$got" && grep -q '"\^b\$"' <<< "$got" && ! grep -q '"\^t\$"' <<< "$got"; then
   ok "the last stage reruns only the survivors, with no limit on the test targets"; else bad "last stage arguments: $got"; fi
@@ -220,7 +220,18 @@ if ! grep -q -- 'cargo-test-arg\|--shard' <<< "$got" && grep -q '"\^b\$"' <<< "$
 if grep -q -- '"--in-place"' <<< "$got" && ! grep -q '"-j"' <<< "$got"; then
   ok "the last stage runs in the checkout, not in copies"; else bad "last stage tree: $got"; fi
 "$two" --merge --every-test "$tmp/two-out"
-if [ "$(state)" = '2/a b /c /t /d ' ]; then ok "merging the last stage again changes nothing"; else bad "merge again: $(state)"; fi
+if [ "$(state)" = '2/a b /c /d t /' ]; then ok "merging the last stage again changes nothing"; else bad "merge again: $(state)"; fi
+got="$(sed -n 4p "$tmp/two-out/calls")"
+if grep -q '"\^d\$"' <<< "$got" && ! grep -q '"\^c\$"' <<< "$got" && grep -q -- '"--in-place"' <<< "$got"; then
+  ok "only what timed out in the last stage is tried once more"; else bad "retry arguments: $got"; fi
+# a timeout is retried once (#3491): what the second try finishes counts, and a cut off try leaves it unchecked
+every '[{"rc":2,"missed":["d"]},{"rc":2,"missed":["d"]},{"rc":3,"timeout":["d"]},{"rc":0,"caught":["d"]}]'
+if [ "$(state)" = '0/d ///' ]; then ok "a timeout the second try catches is caught"; else bad "retry caught: $(state)"; fi
+every '[{"rc":2,"missed":["d"]},{"rc":2,"missed":["d"]},{"rc":3,"timeout":["d"]},{"rc":4}]'
+if [ "$(state)" = '4////d ' ]; then ok "a failed second try leaves the timeout unchecked"; else bad "retry failed: $(state)"; fi
+every '[{"rc":2,"missed":["d"]},{"rc":2,"missed":["d"]},{"rc":4,"timeout":["d"]}]'
+if [ "$(state)" = '4////d ' ] && [ "$(wc -l < "$tmp/two-out/calls")" -eq 3 ]; then
+  ok "no second try after a failed last stage"; else bad "retry after failure: $(state)"; fi
 every '[{"rc":2,"caught":["a"],"missed":["b"]},{"rc":2,"missed":["b"]},{"rc":4}]'
 if [ "$(state)" = '4/a ///b ' ]; then ok "a failed last stage leaves its survivors unchecked"; else bad "failed last stage: $(state)"; fi
 every '[{"rc":2,"caught":["a"],"missed":["b","c"]},{"rc":4}]'
