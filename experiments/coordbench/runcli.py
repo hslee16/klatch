@@ -7,6 +7,7 @@ import tempfile
 
 import approval as approval_mod
 import canary
+import metric_canaries
 import planspend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -142,7 +143,9 @@ def canary_problem(a, fx):
         return None
     result = canary.run(fx)
     result["board"] = canary.board_canary()
-    bad = ["%s: %s" % (k, v) for k, v in list(result["cases"].items()) + [("board", result["board"])] if v != "ok"]
+    result["metrics"] = metric_canaries.run()
+    checks = list(result["cases"].items()) + [("board", result["board"])] + list(result["metrics"].items())
+    bad = ["%s: %s" % (k, v) for k, v in checks if v != "ok"]
     if bad:
         return "a canary failed, so no result of this instrument is recorded (%s)" % "; ".join(bad)
     result["ok"] = True
