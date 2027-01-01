@@ -1,0 +1,1 @@
+- Research note on tools for klatch figures, and a script that draws the architecture and a synthetic run trace as SVG (`design/figures/figures.mjs`) (#3514).

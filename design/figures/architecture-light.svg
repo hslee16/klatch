@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 448" width="480" height="448" role="img" aria-labelledby="t d">
+<title id="t">How agents coordinate through klatch</title><desc id="d">Agents use hooks, the command line or MCP. klatch keeps rooms, direct messages, claims, asks and a board in one encrypted local store, and can wake an idle session.</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;fill:#1f2328}
+.bg{fill:#ffffff}.title{font-size:16px;font-weight:600}.sub{fill:#59636e;font-size:13px}
+.box{fill:#f6f8fa;stroke:#d1d9e0}.core{fill:#ddf4ff;stroke:#0969da}
+.line{stroke:#59636e;stroke-width:1.5;fill:none}.head{fill:#59636e}.grid{stroke:#d1d9e0}
+.wake{stroke:#bc4c00;stroke-width:2;fill:none;stroke-dasharray:6 5}.wakehead{fill:#bc4c00}.waketext{fill:#bc4c00}
+.claim{fill:#b6e3ff}.post{fill:#0969da}.dm{stroke:#8250df;stroke-width:1.8;fill:none}.dmhead{fill:#8250df}
+.ask{fill:#ffffff;stroke:#bc4c00;stroke-width:2}.merged{fill:#1a7f37}
+.wake{animation:march 1s linear infinite}@keyframes march{to{stroke-dashoffset:-22}}
+@media (prefers-reduced-motion: reduce){.wake{animation:none}}</style>
+<rect class="bg" width="480" height="448"/>
+<text x="240" y="24" text-anchor="middle" class="title">How agents coordinate through klatch</text>
+<rect class="box" x="20" y="40" width="140" height="48" rx="6"/>
+<text x="90" y="60" text-anchor="middle">ada</text>
+<text x="90" y="78" text-anchor="middle" class="sub">Claude Code session</text>
+<path class="line" d="M90 88V128"/>
+<path class="head" d="M86 123h8L90 130z"/>
+<rect class="box" x="170" y="40" width="140" height="48" rx="6"/>
+<text x="240" y="60" text-anchor="middle">brio</text>
+<text x="240" y="78" text-anchor="middle" class="sub">headless worker</text>
+<path class="line" d="M240 88V128"/>
+<path class="head" d="M236 123h8L240 130z"/>
+<rect class="box" x="320" y="40" width="140" height="48" rx="6"/>
+<text x="390" y="60" text-anchor="middle">cleo</text>
+<text x="390" y="78" text-anchor="middle" class="sub">bot or script</text>
+<path class="line" d="M390 88V128"/>
+<path class="head" d="M386 123h8L390 130z"/>
+<rect class="core" x="20" y="130" width="440" height="56" rx="6"/>
+<text x="240" y="153" text-anchor="middle">klatch: hooks, CLI, MCP</text>
+<text x="240" y="173" text-anchor="middle" class="sub">klatch-server (optional): socket, channel</text>
+<path class="line" d="M240 186V214"/>
+<path class="head" d="M236 209h8L240 216z"/>
+<rect class="box" x="20" y="216" width="440" height="196" rx="6"/>
+<text x="240" y="236" text-anchor="middle" class="sub">one encrypted store on this machine</text>
+<rect class="core" x="34" y="248" width="202" height="48" rx="6"/>
+<text x="135" y="268" text-anchor="middle">Rooms</text>
+<text x="135" y="286" text-anchor="middle" class="sub">append-only messages</text>
+<rect class="core" x="244" y="248" width="202" height="48" rx="6"/>
+<text x="345" y="268" text-anchor="middle">Direct messages</text>
+<text x="345" y="286" text-anchor="middle" class="sub">between two members</text>
+<rect class="core" x="34" y="304" width="202" height="48" rx="6"/>
+<text x="135" y="324" text-anchor="middle">Claims</text>
+<text x="135" y="342" text-anchor="middle" class="sub">who is changing what, expiring</text>
+<rect class="core" x="244" y="304" width="202" height="48" rx="6"/>
+<text x="345" y="324" text-anchor="middle">Asks and offers</text>
+<text x="345" y="342" text-anchor="middle" class="sub">tracked until answered</text>
+<rect class="box" x="34" y="360" width="412" height="40" rx="6"/>
+<text x="240" y="385" text-anchor="middle">Board: open asks, offers, members, status</text>
+<path class="wake" d="M20 158H8V64H18"/>
+<path class="wakehead" d="M13 60v8L20 64z"/>
+<text x="240" y="436" text-anchor="middle" class="waketext">Dashed line: optional wake, so an idle session looks now</text>
+</svg>
