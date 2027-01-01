@@ -162,4 +162,46 @@ if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "every tracked file has a rule in r
 out="$("$scope" --repo "$repo" --unmapped)"; rc=$?
 if [ "$rc" -eq 1 ] && [ "$out" = newdir/a.txt ]; then ok "a tracked file with no rule is named and fails"; else bad "unmapped new file (rc=$rc): $out"; fi
 
+# --gate-scripts (#3496): did the change touch the gate or a script its own tests (test-scripts.sh) exercise? Then the gate runs
+# them. "Gate script": gate, gate-scope, lowload.sh, test-scripts.sh, and anything under proto/scripts or release/ that
+# test-scripts.sh names.
+g="$work/g"
+mkdir -p "$g/proto/scripts" "$g/release"
+(
+  cd "$g" && git init -q . && git config user.email t@example.invalid && git config user.name t
+  printf '%s\n' '"$here/mutants" --x; cp release/run-test-clock.sh "$work"' > proto/scripts/test-scripts.sh
+  : > proto/scripts/mutants; : > proto/scripts/mutants-two-stage; : > proto/scripts/gate; : > release/run-test-clock.sh
+  git add -A && git commit -q -m base
+)
+gbase="$(git -C "$g" rev-parse HEAD)"
+gwant() { # gwant <yes|no> <label> <path...>
+  local expect="$1" label="$2" out f
+  shift 2
+  out="$( (cd "$g" && git reset -q --hard "$gbase" && for f in "$@"; do mkdir -p "$(dirname "$f")"; echo "x$RANDOM" >> "$f"; done && git add -A && git commit -q -m c) && "$scope" --repo "$g" --base "$gbase" --gate-scripts)"
+  case "$out" in
+    "gate-scripts: $expect ("*) ok "gate scripts, $label: $out" ;;
+    *) bad "gate scripts, $label: wanted $expect, got: $out" ;;
+  esac
+}
+gwant yes "the gate" proto/scripts/gate
+gwant yes "gate-scope" proto/scripts/gate-scope
+gwant yes "the load helper" proto/scripts/lowload.sh
+gwant yes "the tests themselves" proto/scripts/test-scripts.sh
+gwant yes "a script the tests run (the #3457 case)" proto/scripts/mutants
+gwant yes "a release script the tests name" release/run-test-clock.sh
+gwant yes "one of them among other files" changelog.d/1.md proto/scripts/mutants
+gwant no  "a script whose name only starts like a named one" proto/scripts/mutants-two-stage
+gwant no  "another proto/scripts tool" proto/scripts/team
+gwant no  "another release file" release/check-x.sh
+gwant no  "a Markdown file beside the scripts" proto/scripts/NOTES.md
+gwant no  "a Rust source and a fragment" proto/klatch/src/a.rs changelog.d/2.md
+gwant no  "a file of the same name elsewhere" experiments/mutants
+(cd "$g" && git reset -q --hard "$gbase" && git rm -q proto/scripts/mutants && git commit -q -m rm)
+out="$("$scope" --repo "$g" --base "$gbase" --gate-scripts)"
+case "$out" in "gate-scripts: yes ("*) ok "gate scripts, a removed script counts: $out" ;; *) bad "gate scripts removed: $out" ;; esac
+out="$("$scope" --repo "$g" --base "$(git -C "$g" rev-parse HEAD)" --gate-scripts --full)"
+case "$out" in "gate-scripts: no ("*) ok "gate scripts, no difference (the nightly on main, which runs them itself): $out" ;; *) bad "gate scripts empty diff: $out" ;; esac
+out="$("$scope" --repo "$work/not-a-repo" --base "$gbase" --gate-scripts)"
+case "$out" in "gate-scripts: yes ("*) ok "gate scripts, anything unclear runs them: $out" ;; *) bad "gate scripts no repo: $out" ;; esac
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

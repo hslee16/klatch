@@ -5,7 +5,8 @@ name: Nightly gate
 # failure the run opens one tracking issue ("Nightly gate failed on main") or comments on the open one, naming the failing step
 # and the run URL; when the gate passes again it comments and closes the issue (release/nightly-gate-report.sh, tested by
 # release/test-nightly-gate-report.sh). The gate's own tests (proto/scripts/test-scripts.sh, #2963) run after it, here only
-# (owner decision 2026-12-16: not on pull requests, not as a gate step), and report to the same issue. Run it by hand with the Actions tab, "Run workflow".
+# (owner decision 2026-12-16: not on pull requests; since #3496 the local
+# gate also runs them when a gate script changed), and report to the same issue. Run it by hand with the Actions tab, "Run workflow".
 on:
   schedule:
     - cron: "17 5 * * *"

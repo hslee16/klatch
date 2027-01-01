@@ -180,7 +180,8 @@ formed fragment fails in seconds, and leaves them out of step 11 (#3498); CI run
 To run the gate automatically before every push, opt in with
 `proto/scripts/install-git-hook` (it writes a pre-push hook, never touches a hook it did not write, and
 `--uninstall` removes it; `git push --no-verify` skips it). Nothing installs the hook for you.
-`proto/scripts/test-scripts.sh` tests the gate and the installer themselves.
+`proto/scripts/test-scripts.sh` tests the gate and the installer themselves. The gate runs it in step 11 when the change touches
+a gate script (`proto/scripts/gate-scope --gate-scripts` says which files count); otherwise the nightly runs it.
 
 ### Measuring the gate and CI (#3105)
 
