@@ -79,7 +79,7 @@ pub trait AskStore: MessageStore + ClaimStore {
     /// The questions of `room` nobody has answered, closed or promoted (#2767), oldest first; with `all`, also those
     /// past the 24 hour window and the promoted ones. Read by prefix at any depth, like `open_asks`.
     fn open_questions(&self, room: &str, now: i64, all: bool) -> Result<Vec<OpenQuestion>> {
-        let messages = self.words(room, &crate::domain::QUESTION_WORDS)?;
+        let messages = self.question_words(room)?;
         let mut found = crate::domain::open_questions(&messages, now, all);
         if !found.is_empty() {
             // the refs of #1318 come from the question's own record, as an ask's do
@@ -235,6 +235,12 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(Vec::new())
     }
 
+    /// `ask_routes` for a reader that acts on open asks only: a store with state about ended asks may leave theirs
+    /// out (#2973).
+    fn open_ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
+        self.ask_routes(room)
+    }
+
     /// Record a routing outcome (`taken`, `lapsed` or `escalated`) of ask `seq`, once per ask and outcome, with the
     /// number of members it concerns; whether this call was the first. The default records nothing.
     fn note_route_outcome(
@@ -269,5 +275,11 @@ pub trait AskStore: MessageStore + ClaimStore {
     /// Every routing event recorded for `room` as (seq, outcome, ts), by ask and time (#1407). The default knows none.
     fn route_events(&self, _room: &str) -> Result<Vec<(i64, String, i64)>> {
         Ok(Vec::new())
+    }
+
+    /// `route_events` without those of ended asks, where the store knows which ended (#2973). Those of a question
+    /// are kept.
+    fn open_route_events(&self, room: &str) -> Result<Vec<(i64, String, i64)>> {
+        self.route_events(room)
     }
 }

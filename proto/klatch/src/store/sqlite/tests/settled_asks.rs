@@ -3,7 +3,9 @@
 //! something else than reading every word.
 
 use super::*;
-use crate::domain::{ASK_WORDS, Attribution, OpenAsk, open_asks};
+use crate::domain::{
+    ASK_WORDS, Attribution, OpenAsk, QUESTION_WORDS, RouteKind, open_asks, open_questions,
+};
 use crate::keys::{Key, LabelKeys};
 use crate::store::{ImportStore as _, NewMessage};
 
@@ -144,4 +146,79 @@ fn a_history_of_closed_asks_is_not_read() {
     let a = post(&s, "ann", "seeking: the open one");
     assert_eq!(open(&s), [a]);
     assert_eq!(read(&s).len(), 1);
+}
+
+/// The open and promoted questions through the stored state, checked against a fold of every word of the room.
+fn questions(s: &SqliteStore) -> Vec<(i64, Option<i64>)> {
+    let fold = |words: Vec<crate::domain::Message>| {
+        open_questions(&words, 2, true)
+            .into_iter()
+            .map(|q| (q.seq, q.promoted_to))
+            .collect::<Vec<_>>()
+    };
+    let all = fold(s.words("r", &QUESTION_WORDS).unwrap());
+    let stored = fold(s.question_words("r").unwrap());
+    assert_eq!(stored, all, "the stored state and the history disagree");
+    stored
+}
+
+#[test]
+fn a_room_with_no_question_reads_no_word_for_its_questions() {
+    let s = store();
+    let a = post(&s, "ann", "seeking: a");
+    post(&s, "bob", &format!("answer to #{a}: this"));
+    post(&s, "ann", "seeking: b");
+    assert!(questions(&s).is_empty());
+    assert!(s.question_words("r").unwrap().is_empty());
+}
+
+#[test]
+fn the_questions_are_read_without_ended_asks_but_with_one_that_promoted_a_question() {
+    let s = store();
+    let a = post(&s, "ann", "seeking: a");
+    post(&s, "bob", &format!("answer to #{a}: this"));
+    let q = post(&s, "ann", "question: why?");
+    let p = post(&s, "ann", &format!("seeking: why (from question #{q})"));
+    post(&s, "bob", &format!("answer to #{p}: because"));
+    assert_eq!(questions(&s), [(q, Some(p))]);
+    let read: Vec<i64> = s
+        .question_words("r")
+        .unwrap()
+        .iter()
+        .map(|m| m.seq)
+        .collect();
+    assert_eq!(read, [q, p], "the ended ask and the answers are left out");
+}
+
+#[test]
+fn the_routes_a_hook_reads_are_those_of_asks_that_have_not_ended() {
+    let s = store();
+    let a = post(&s, "ann", "seeking: a");
+    let b = post(&s, "ann", "seeking: b");
+    for seq in [a, b] {
+        assert!(
+            s.route_ask("r", seq, &[("bob".into(), RouteKind::Capable)], 1)
+                .unwrap()
+        );
+    }
+    post(&s, "ann", &format!("closed #{a} ok"));
+    let routed = || {
+        let routes: Vec<i64> = s
+            .open_ask_routes("r")
+            .unwrap()
+            .iter()
+            .map(|r| r.seq)
+            .collect();
+        let events: Vec<i64> = s
+            .open_route_events("r")
+            .unwrap()
+            .iter()
+            .map(|e| e.0)
+            .collect();
+        (routes, events)
+    };
+    assert_eq!(routed(), (vec![b], vec![b]));
+    assert_eq!(s.ask_routes("r").unwrap().len(), 2, "the record keeps them");
+    post(&s, "ann", &format!("reopen #{a}: no"));
+    assert_eq!(routed(), (vec![a, b], vec![a, b]));
 }

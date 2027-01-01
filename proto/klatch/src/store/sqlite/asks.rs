@@ -222,10 +222,14 @@ impl SqliteStore {
         })
     }
 
-    pub(super) fn do_ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
+    pub(super) fn do_ask_routes(
+        &self,
+        room: &str,
+        ended_too: bool,
+    ) -> Result<Vec<crate::domain::AskRoute>> {
         self.rows(
-            "SELECT seq,member,kind,ts FROM ask_routes WHERE room=?1 ORDER BY seq,member",
-            params![room],
+            "SELECT seq,member,kind,ts FROM ask_routes r WHERE room=?1 AND (?2 OR NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=r.room AND s.seq=r.seq AND s.ask=r.seq)) ORDER BY seq,member",
+            params![room, ended_too],
             |r| {
                 Ok(crate::domain::AskRoute {
                     seq: r.get(0)?,

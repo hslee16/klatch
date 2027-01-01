@@ -1,0 +1,1 @@
+- A hook no longer reads the routing records of ended asks, and a room with no question no longer reads its answered asks to find questions (#2973).
