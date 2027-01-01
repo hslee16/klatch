@@ -522,8 +522,10 @@ other (not reported). Any miss refuses the suite before anything is spent. Each 
 row ends in `canaries ok`. A new fixture needs an entry in `canary.CANARIES`. The fake driver runs none.
 
 `metric_canaries.py` does the same for the metric instruments: each is given a made-up run with the fault it counts and
-the same run without it. An instrument that `runmetrics.py` calls needs an entry in `CANARIES`, or it is named in `NOT_YET`
+the same run without it. An instrument that `runmetrics.py` calls needs an entry in `CANARIES`
 (a test fails otherwise).
+There is no canary for a count of running cells from process ids: a suite runs one cell at a time and no instrument counts
+running cells, so a canary would test nothing. One is needed with the first such counter.
 
 The report says how many real-driver runs ran their canaries in the same session (`canaryshare.py`; target: all). The
 `klatch stats --check` counters have their canaries in `proto/klatch/src/domain/stats_check/tests.rs`; a counter without
