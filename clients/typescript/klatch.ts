@@ -506,6 +506,11 @@ export class Client {
     return await this.request("room_stats", { room });
   }
 
+  /** Your own numbers, for `room` or every room you joined: `{stats, text}`. The member is the connection's. */
+  async selfStats(room?: string) {
+    return await this.request("self_stats", room === undefined ? {} : { room });
+  }
+
   /** Whether `member` could answer open ask `ask` in `room` now (#671): `{ member, ask, could, blockers: [{ rule, reason }] }`. A read only; asking about a member other than yourself is an admin act. Rule words and names only, never the ask's text. */
   async couldAnswer(room: string, member: string, ask: number): Promise<Record<string, any>> {
     return await this.request("could_answer", { room, member, ask });

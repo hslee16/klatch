@@ -290,6 +290,14 @@ fn work(cmd: WorkCmd) -> Result<Call> {
         // the wire `board` takes no `all`, so the flag is refused rather than dropped
         WorkCmd::Board { all: true, .. } => return Err(unsupported("board --all")),
         WorkCmd::Board { room, all: false } => Call::Board { room },
+        // the caller's own numbers only: a room's counts and `--check` are not served yet
+        WorkCmd::Stats {
+            room,
+            me: true,
+            json,
+            check: false,
+            ..
+        } => Call::SelfStats { room, json },
         _ => return Err(unsupported(&command_name())),
     })
 }

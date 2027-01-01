@@ -52,6 +52,7 @@ pub(super) const OWN_RECORD: &[(&str, &str)] = &[
     ("set_kind", "the caller's own kind, display only"),
     ("kind_of", "the caller's own kind"),
     ("rooms", "the rooms the caller joined"),
+    ("self_stats", "the caller's own numbers: no argument names a member, each room is read through the guarded `board`, `claims`, `room_stats`, `who` and `history`, and only its own hook runs (#3066)"),
     ("role_of", "a policy lookup the gateway uses on every call; takes no principal"),
     ("is_admin_agent", "a role lookup; takes no principal"),
     ("is_librarian", "a role lookup; takes no principal"),
@@ -81,4 +82,5 @@ pub(super) const AFTER_END: &[(&str, OwnCall, Option<&str>)] = &[
     ("set_kind", |g, w| g.set_kind(w, Some(crate::domain::MemberKind::Bot)), None),
     ("kind_of", |g, w| g.kind_of(w).map(|_| ()), None),
     ("rooms", |g, w| g.rooms(w).map(|_| ()), None),
+    ("self_stats", |g, w| g.self_stats(w, Some("r")).map(|_| ()), None),
 ];

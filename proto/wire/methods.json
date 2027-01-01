@@ -204,6 +204,11 @@
        {"name": "text", "type": "string", "required": true}
      ],
      "wrappers": {"python": "scrub_check", "typescript": "scrubCheck", "rust": "scrub_check"}},
+    {"name": "self_stats", "mode": "read", "room_arg": null, "result": "{stats, text}",
+     "params": [
+       {"name": "room", "type": "string", "required": false}
+     ],
+     "wrappers": {"python": "self_stats", "typescript": "selfStats", "rust": "self_stats"}},
     {"name": "status", "mode": "act", "room_arg": "room", "result": "{}",
      "params": [
        {"name": "room", "type": "string", "required": true},

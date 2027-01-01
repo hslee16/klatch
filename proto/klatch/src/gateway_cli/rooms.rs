@@ -1,4 +1,4 @@
-//! `join`, `board` and `claims` over the gateway (#2853): the wire methods `join`, `board`, `claims` and `my_rooms`,
+//! `join`, `board`, `claims` and `stats --me` over the gateway (#2853, #3066): those wire methods and `my_rooms`,
 //! printed as the direct commands print them. The daemon checks the credential and the clearance on each request.
 
 use super::Call;
@@ -47,6 +47,14 @@ pub(super) fn run(client: &mut Client, call: &Call, now: i64, out: &mut dyn Writ
                 }
                 Ok(())
             })?
+        }
+        Call::SelfStats { room, json } => {
+            let (stats, text) = client.self_stats(room.as_deref())?;
+            if *json {
+                writeln!(out, "{stats}")?;
+            } else {
+                write!(out, "{text}")?;
+            }
         }
         _ => bail!("not a room command"),
     }

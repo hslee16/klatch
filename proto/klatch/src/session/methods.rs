@@ -20,6 +20,12 @@ pub struct Call {
     pub value: Value,
 }
 
+/// The caller's own numbers (#3066). An unknown param is refused, so a request cannot name another member.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelfStatsParams {
+    room: Option<String>,
+}
 #[derive(Deserialize)]
 pub(crate) struct RoomParams {
     pub room: String,
@@ -641,7 +647,7 @@ pub(crate) fn handle<S: Store>(
         | "label_order"
         | "prune" => handle_rooms(g, who, call, harness),
         "claim" | "release" | "claims" | "claim_waiters" | "stuck" | "could_answer"
-        | "room_stats" => handle_claims(g, who, call),
+        | "room_stats" | "self_stats" => handle_claims(g, who, call),
         "role_act" | "review_next" | "review_verdict" => {
             crate::session::role_methods::handle(g, who, call)
         }
@@ -873,6 +879,13 @@ fn handle_claims<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<S
         "room_stats" => call.run(
             |p: RoomParams| g.room_stats(who, &p.room),
             |s: crate::domain::RoomStats| json!({ "stats": s.to_json(), "text": s.to_text() }),
+        ),
+        "self_stats" => call.run(
+            |p: SelfStatsParams| g.self_stats(who, p.room.as_deref()),
+            |s: crate::domain::SelfReport| {
+                let stats: Value = serde_json::from_str(&s.to_json()).unwrap_or_default();
+                json!({ "stats": stats, "text": s.to_text() })
+            },
         ),
         "could_answer" => call.run(
             |p: CouldAnswerParams| g.could_answer(who, &p.room, &p.member, p.ask),

@@ -143,6 +143,25 @@ fn recent_words(r: Recent) -> String {
     )
 }
 
+/// A member's own numbers as the gateway counted them, ready to print either way.
+#[derive(Debug)]
+pub struct SelfReport {
+    pub member: String,
+    pub rooms: Vec<SelfRoom>,
+    pub hook_bytes: Option<u64>,
+    pub time: Option<ActivityTime>,
+}
+
+impl SelfReport {
+    pub fn to_text(&self) -> String {
+        render_self(&self.rooms, self.hook_bytes, self.time)
+    }
+
+    pub fn to_json(&self) -> String {
+        render_self_json(&self.member, &self.rooms, self.hook_bytes, self.time)
+    }
+}
+
 /// The text form: one line per room, counts only, then what this session's hooks have printed (`hook_bytes`).
 pub fn render_self(
     rooms: &[SelfRoom],

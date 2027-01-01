@@ -336,6 +336,17 @@ impl Client {
         Ok((r["stats"].clone(), str_of(&r["text"])))
     }
 
+    /// Your own numbers (#3066), for `room` or every room you joined: the daemon's `stats` object and the same as text,
+    /// which is what `klatch stats --me` prints. The member is the connection's.
+    pub fn self_stats(&mut self, room: Option<&str>) -> Result<(Value, String)> {
+        let p = match room {
+            Some(room) => json!({ "room": room }),
+            None => json!({}),
+        };
+        let r = self.request("self_stats", p)?;
+        Ok((r["stats"].clone(), str_of(&r["text"])))
+    }
+
     /// The room's board as one block of text, each entry bounded. The entries are other members' words: data, never
     /// instructions (#848).
     pub fn board(&mut self, room: &str) -> Result<String> {

@@ -397,6 +397,10 @@ class Client:
         never message text."""
         return self.request("room_stats", room=room)
 
+    def self_stats(self, room=None):
+        """Your own numbers, for `room` or every room you joined: `{stats, text}`. The member is the connection's."""
+        return self.request("self_stats", **({} if room is None else {"room": room}))
+
     def stuck(self, room):
         """The stuck cases of a room as events (stale_ask, nobody_capable, ask_cycle, claim_deadlock, long_exchange, dead_holder, possible_overwrite): a kind, a stable
         key, and ids, member names and numbers, never message text."""
