@@ -169,6 +169,7 @@ g="$work/g"
 mkdir -p "$g/proto/scripts" "$g/release"
 (
   cd "$g" && git init -q . && git config user.email t@example.invalid && git config user.name t
+  # shellcheck disable=SC2016
   printf '%s\n' '"$here/mutants" --x; cp release/run-test-clock.sh "$work"' > proto/scripts/test-scripts.sh
   : > proto/scripts/mutants; : > proto/scripts/mutants-two-stage; : > proto/scripts/gate; : > release/run-test-clock.sh
   git add -A && git commit -q -m base
