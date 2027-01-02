@@ -163,7 +163,7 @@ def _working_in(directory):
 
 def _alive(group, directory, skip):
     """Processes of the harness's group, or naming or working in the session's directory, as "pid command" lines."""
-    out = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,command="], capture_output=True, text=True,
+    out = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,command="], capture_output=True, text=True, errors="replace",
                          stdin=subprocess.DEVNULL, check=True).stdout
     found, working = [], _working_in(directory)
     for line in out.splitlines():

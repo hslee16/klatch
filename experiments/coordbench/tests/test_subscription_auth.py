@@ -148,7 +148,7 @@ class NoLeak(Base):
 
         def poll():
             while not stop.is_set():
-                out = subprocess.run(["ps", "-axww", "-o", "args="], stdout=subprocess.PIPE, text=True).stdout
+                out = subprocess.run(["ps", "-axww", "-o", "args="], stdout=subprocess.PIPE, text=True, errors="replace").stdout
                 seen.extend(l for l in out.splitlines() if TOKEN in l or KEY in l)
                 stop.wait(0.03)
 

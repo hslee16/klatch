@@ -95,7 +95,7 @@ class RealKlatchHarness(H.HarnessCase):
     def tools_of(self, pid):
         """What the harness started for the model's tool call, once it has: the scripted `sleep` runs under it."""
         def sleeping():
-            table = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+            table = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
             below = set(descendants(pid))
             return any(int(l.split(None, 1)[0]) in below and l.split(None, 1)[1].startswith("sleep ")
                        for l in table.splitlines() if l.strip())
