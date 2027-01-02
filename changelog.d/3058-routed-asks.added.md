@@ -1,0 +1,1 @@
+- `klatch stats ROOM` counts the asks klatch routed to a member, once for each member, and how many of them that member answered (`routed` in the JSON).

@@ -14,6 +14,10 @@
         "made": 0,
         "replied": 0
       },
+      "routed": {
+        "made": 1,
+        "answered": 0
+      },
       "never_read": 2,
       "critical_path": null,
       "room": "seen",

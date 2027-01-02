@@ -269,3 +269,36 @@ fn a_member_who_posted_and_never_read_is_counted() {
     g.read(&bob(), "lobby", true).unwrap();
     assert_eq!(g.room_stats(&alice(), "lobby").unwrap().never_read, 1);
 }
+
+/// The gateway routes an ask to members of the room by itself. A routed ask counts as answered only when the member it
+/// went to answers it, so another member's answer does not count for the rest.
+#[test]
+fn routed_asks_are_counted_with_the_answers_of_the_member_routed_to() {
+    let g = talking_lobby();
+    let s = g.room_stats(&bob(), "lobby").unwrap();
+    // alice's ask went to bob and carol; bob answered it
+    assert_eq!((s.routed, s.routed_answered), (2, 1));
+    let second = g.post(&alice(), "lobby", "seeking: a host").unwrap().seq;
+    g.post(&carol(), "lobby", &format!("answer to #{second}: here"))
+        .unwrap();
+    let s = g.room_stats(&bob(), "lobby").unwrap();
+    assert_eq!((s.routed, s.routed_answered), (4, 2));
+    assert!(
+        s.to_text()
+            .contains("asks routed to a member: 4, answered by that member: 2"),
+        "{}",
+        s.to_text()
+    );
+    #[cfg(feature = "client")]
+    assert_eq!(s.to_json()["routed"]["answered"], 2);
+}
+
+#[test]
+fn a_room_with_no_routed_ask_says_nothing_about_routing() {
+    let (g, _) = timed();
+    g.join(&alice(), "lobby").unwrap();
+    g.post(&alice(), "lobby", "seeking: a port").unwrap();
+    let s = g.room_stats(&alice(), "lobby").unwrap();
+    assert_eq!((s.routed, s.routed_answered), (0, 0));
+    assert!(!s.to_text().contains("routed"), "{}", s.to_text());
+}
