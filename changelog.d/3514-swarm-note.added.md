@@ -1,0 +1,1 @@
+- Research note: Letta's swarm architecture study against klatch, with an adopt, test or drop recommendation (#3514).
