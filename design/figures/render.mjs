@@ -45,6 +45,8 @@ const rect = (x, y, w, h, cls, r = 8, more = '') => `<rect x="${x}" y="${y}" wid
 const diamond = (x, y, r) => `M${x} ${y - r}l${r} ${r} ${-r} ${r} ${-r} ${-r}z`;
 
 // ---------------------------------------------------------------- execution trace
+
+const who = (data) => (data.source.startsWith('live') ? 'four Claude agents' : 'four scripted agents');
 export function layout(data, width) {
   const narrow = width < 700;
   const left = narrow ? 52 : 76, right = 16, top = narrow ? 64 : 40, gap = narrow ? 52 : 66;
@@ -59,13 +61,29 @@ export function derive(data) {
   const claims = [], held = {};
   const asks = {};
   for (const e of data.events) {
-    if (e.kind === 'claim') { held[e.what] = { who: e.who, what: e.what, t: e.t, end: data.end }; claims.push(held[e.what]); }
+    // a claim with a lease ends with it when never released; the holder claiming again extends it
+    if (e.kind === 'claim') {
+      const end = Math.min(data.end, e.t + (e.ttl ?? data.end)), c = held[e.what];
+      if (c?.who === e.who && c.end >= e.t) c.end = end;
+      else claims.push(held[e.what] = { who: e.who, what: e.what, t: e.t, end });
+    }
     if (e.kind === 'release' && held[e.what]) { held[e.what].end = e.t; delete held[e.what]; }
     if (e.kind === 'refused') { e.holder = claims.findLast((c) => c.what === e.what && c.end >= e.t && c.t <= e.t)?.who; }
     if (e.kind === 'ask') asks[e.seq] = { ...e, answered: null };
     if (e.kind === 'answer' && asks[e.ref]) asks[e.ref].answered = { t: e.t, who: e.who };
   }
   return { claims, asks: Object.values(asks) };
+}
+
+// One bar for the claims one agent holds at the same time, or nearly back to back: stacked bars and labels are unreadable.
+export function bars(claims, end) {
+  const out = [], open = {};
+  for (const c of claims) {
+    const b = open[c.who];
+    if (b && c.t <= b.end + end * 0.02) { b.end = Math.max(b.end, c.end); if (!b.whats.includes(c.what)) b.whats.push(c.what); }
+    else out.push(open[c.who] = { who: c.who, t: c.t, end: c.end, whats: [c.what] });
+  }
+  return out;
 }
 
 export function sentence(e) {
@@ -85,9 +103,10 @@ export function traceSVG(data, { width = 960, theme, loop = 0 } = {}) {
   const step = data.end > 90 ? 30 : 10;
   for (let s = 0; s <= data.end; s += step) o.push(text(x(s), y[L.lanes.at(-1)] + 34, `${s} s`, 's', s ? 'middle' : 'start'));
   const e = [], labels = [];
-  for (const c of claims) {
-    const label = c.what.replace('src/', L.narrow ? '' : 'src/');
-    e.push(`<g class="ev k-claim" ${tip(c.t, `${c.who} held ${c.what} for ${Math.round(c.end - c.t)} s`)}><rect class="f-claim soft bar" x="${x(c.t)}" y="${y[c.who] - 7}" width="${Math.max(3, x(c.end) - x(c.t))}" height="14" rx="4" data-x="${c.t}" data-end="${c.end}"/><rect class="f-claim" x="${x(c.t)}" y="${y[c.who] - 7}" width="3" height="14" rx="1.5"/></g>`);
+  for (const c of bars(claims, data.end)) {
+    const first = L.narrow ? c.whats[0].split('/').pop() : c.whats[0];
+    const label = c.whats.length > 1 ? `${first} +${c.whats.length - 1}` : first;
+    e.push(`<g class="ev k-claim" ${tip(c.t, `${c.who} held ${c.whats.join(', ')} for ${Math.round(c.end - c.t)} s`)}><rect class="f-claim soft bar" x="${x(c.t)}" y="${y[c.who] - 7}" width="${Math.max(3, x(c.end) - x(c.t))}" height="14" rx="4" data-x="${c.t}" data-end="${c.end}"/><rect class="f-claim" x="${x(c.t)}" y="${y[c.who] - 7}" width="3" height="14" rx="1.5"/></g>`);
     labels.push(`<g class="ev lbl" data-t="${c.t}">${text(x(c.t), y[c.who] - 12, label, 'm halo')}</g>`);
   }
   for (const a of asks) {
@@ -128,11 +147,11 @@ export function traceSVG(data, { width = 960, theme, loop = 0 } = {}) {
     }[k];
     o.push(shape, text(kx + 12, yy, label, 's'));
   });
-  if (L.narrow) o.push(text(16, 26, 'One run on klatch', 'h'), text(16, 44, `scripted agents, real klatch records, ${data.events.length} events`, 's'));
+  if (L.narrow) o.push(text(16, 26, 'One run on klatch', 'h'), text(16, 44, `${who(data)}, real klatch records, ${data.events.length} events`, 's'));
   // README replay: a sweep over the events. The resting state is the whole run.
   const extra = loop ? `#sw{animation:sw ${loop}s linear both;transform-origin:${L.left - 12}px 0}@keyframes sw{0%{transform:scaleX(0)}80%,100%{transform:scaleX(1)}}@media (prefers-reduced-motion: reduce){#sw{animation:none}}` : '';
   const clip = loop ? `<clipPath id="cl"><rect id="sw" x="${L.left - 12}" y="0" width="${width - L.left + 12}" height="${y[L.lanes.at(-1)] + 20}"/></clipPath><g clip-path="url(#cl)">${e.join('')}${labels.join('')}</g>` : `<g class="events">${e.join('')}${labels.join('')}</g><path class="rule cursor" d="M0 ${y.lobby - 26}V${y[L.lanes.at(-1)] + 16}" stroke-width="2" style="stroke:var(--ink)" visibility="hidden"/>`;
-  return `${open(width, L.height, 'One run of four scripted agents on klatch, as a timeline', theme, extra)}${o.join('')}${clip}</svg>`;
+  return `${open(width, L.height, `One run of ${who(data)} on klatch, as a timeline`, theme, extra)}${o.join('')}${clip}</svg>`;
 }
 
 // ---------------------------------------------------------------- architecture, told in steps

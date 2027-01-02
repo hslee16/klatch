@@ -5,12 +5,9 @@ Four SCRIPTED agents drive a real klatch binary (default: `klatch` on PATH) in a
 No model runs. What the agents do and the pauses between commands are made up, so a new recording differs in timing.
 Only names, kinds, times and claimed paths are written; no message text. Messages come from `klatch history`;
 claims, releases and refusals come from the commands' exit status."""
-import json, pathlib, re, shutil, subprocess, sys, tempfile, time
+import itertools, json, pathlib, re, shutil, subprocess, sys, tempfile, time
 
 AGENTS = ("ada", "brio", "cleo", "dune")
-BIN = shutil.which(sys.argv[1] if len(sys.argv) > 1 else "klatch")
-if not BIN:
-    sys.exit("no klatch binary found: pass its path as the first argument")
 
 # (pause in seconds, who, verb, arguments). ASK1 and ASK2 stand for the numbers of the first and second ask.
 SCRIPT = [
@@ -44,6 +41,37 @@ SCRIPT = [
 ]
 
 
+def messages(run, t0):
+    """The room's posts and every direct message, as events without their text."""
+    events = []
+    rooms = [(AGENTS[0], "lobby")] + [(a, f"dm.{a}.{b}") for a, b in itertools.combinations(sorted(AGENTS), 2)]
+    for who, room in rooms:
+        for line in run(who, "history", room, "--json", "--last", "200").stdout.splitlines():
+            if not line.startswith("{") or '"seq"' not in line:
+                continue
+            m = json.loads(line)
+            text, event = m["text"], {"t": max(0, round(m["ts"] - t0, 2)), "who": m["sender"], "seq": m["seq"]}
+            if room.startswith("dm."):
+                event.update(kind="dm", to=next(n for n in room.split(".")[1:] if n != m["sender"]))
+            elif text.startswith("seeking:"):
+                event.update(kind="ask")
+            elif answer := re.match(r"answer to #(\d+)", text):
+                event.update(kind="answer", ref=int(answer[1]))
+            else:
+                event.update(kind="fact" if text.startswith("fact:") else "post")
+            events.append(event)
+    return events
+
+
+def write(source, version, events):
+    out = pathlib.Path(__file__).with_name("trace.json")
+    events = sorted(events, key=lambda e: e["t"])
+    trace = {"source": source.format(version=version), "agents": list(AGENTS),
+             "end": round(events[-1]["t"] + 2, 2), "events": events}
+    out.write_text(json.dumps(trace, indent=1) + "\n")
+    print(f"wrote {out.name}: {len(events)} events. Now run: node design/figures/build.mjs")
+
+
 def record(root):
     (root / "keys").mkdir(mode=0o700)
     (root / "home").mkdir()
@@ -69,28 +97,15 @@ def record(root):
         if verb == "ask":
             asks.append(re.search(r"#(\d+)", done.stdout)[1])
 
-    for who, room in (("ada", "lobby"), ("ada", "dm.ada.cleo"), ("brio", "dm.brio.dune")):
-        for line in run(who, "history", room, "--json", "--last", "200").stdout.splitlines():
-            if not line.startswith("{") or '"seq"' not in line:
-                continue
-            m = json.loads(line)
-            text, event = m["text"], {"t": max(0, round(m["ts"] - t0, 2)), "who": m["sender"], "seq": m["seq"]}
-            if room.startswith("dm."):
-                event.update(kind="dm", to=next(n for n in room.split(".")[1:] if n != m["sender"]))
-            elif text.startswith("seeking:"):
-                event.update(kind="ask")
-            elif answer := re.match(r"answer to #(\d+)", text):
-                event.update(kind="answer", ref=int(answer[1]))
-            else:
-                event.update(kind="fact" if text.startswith("fact:") else "post")
-            events.append(event)
-    version = run(AGENTS[0], "--version").stdout.split()[-1]
-    return version, sorted(events, key=lambda e: e["t"])
+    events += messages(run, t0)
+    version = run(AGENTS[0], "--version").stdout.split()[1]
+    return version, events
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    version, events = record(pathlib.Path(tmp))
-out = pathlib.Path(__file__).with_name("trace.json")
-out.write_text(json.dumps({"source": f"scripted agents, real klatch binary ({version}), throwaway store; behaviour and pacing made up",
-                           "agents": list(AGENTS), "end": round(events[-1]["t"] + 2, 2), "events": events}, indent=1) + "\n")
-print(f"wrote {out.name}: {len(events)} events. Now run: node design/figures/build.mjs")
+if __name__ == "__main__":
+    BIN = shutil.which(sys.argv[1] if len(sys.argv) > 1 else "klatch")
+    if not BIN:
+        sys.exit("no klatch binary found: pass its path as the first argument")
+    with tempfile.TemporaryDirectory() as tmp:
+        version, events = record(pathlib.Path(tmp))
+    write("scripted agents, real klatch binary ({version}), throwaway store; behaviour and pacing made up", version, events)
