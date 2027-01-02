@@ -1,0 +1,179 @@
+{
+ "source": "scripted agents, real klatch binary (0.2.0-alpha.5), throwaway store; behaviour and pacing made up",
+ "agents": [
+  "ada",
+  "brio",
+  "cleo",
+  "dune"
+ ],
+ "end": 55.08,
+ "events": [
+  {
+   "t": 3.08,
+   "who": "ada",
+   "seq": 1,
+   "kind": "post"
+  },
+  {
+   "t": 4.8,
+   "who": "ada",
+   "kind": "claim",
+   "what": "src/parser"
+  },
+  {
+   "t": 5.82,
+   "who": "brio",
+   "kind": "claim",
+   "what": "src/store"
+  },
+  {
+   "t": 7.35,
+   "who": "cleo",
+   "kind": "refused",
+   "what": "src/parser"
+  },
+  {
+   "t": 8.38,
+   "who": "cleo",
+   "kind": "claim",
+   "what": "docs"
+  },
+  {
+   "t": 9.9,
+   "who": "dune",
+   "kind": "claim",
+   "what": "tests"
+  },
+  {
+   "t": 12.08,
+   "who": "cleo",
+   "seq": 1,
+   "kind": "dm",
+   "to": "ada"
+  },
+  {
+   "t": 14.08,
+   "who": "ada",
+   "seq": 2,
+   "kind": "dm",
+   "to": "cleo"
+  },
+  {
+   "t": 16.08,
+   "who": "brio",
+   "seq": 2,
+   "kind": "ask"
+  },
+  {
+   "t": 19.08,
+   "who": "dune",
+   "seq": 3,
+   "kind": "fact"
+  },
+  {
+   "t": 20.08,
+   "who": "ada",
+   "seq": 4,
+   "kind": "answer",
+   "ref": 2
+  },
+  {
+   "t": 23.56,
+   "who": "ada",
+   "kind": "release",
+   "what": "src/parser"
+  },
+  {
+   "t": 25.09,
+   "who": "cleo",
+   "kind": "claim",
+   "what": "src/parser"
+  },
+  {
+   "t": 27.08,
+   "who": "brio",
+   "seq": 1,
+   "kind": "dm",
+   "to": "dune"
+  },
+  {
+   "t": 29.08,
+   "who": "dune",
+   "seq": 5,
+   "kind": "ask"
+  },
+  {
+   "t": 32.29,
+   "who": "cleo",
+   "kind": "release",
+   "what": "src/parser"
+  },
+  {
+   "t": 33.08,
+   "who": "brio",
+   "seq": 6,
+   "kind": "answer",
+   "ref": 5
+  },
+  {
+   "t": 35.85,
+   "who": "ada",
+   "kind": "claim",
+   "what": "src/cli"
+  },
+  {
+   "t": 38.39,
+   "who": "brio",
+   "kind": "release",
+   "what": "src/store"
+  },
+  {
+   "t": 39.08,
+   "who": "brio",
+   "seq": 7,
+   "kind": "post"
+  },
+  {
+   "t": 41.48,
+   "who": "dune",
+   "kind": "claim",
+   "what": "src/store"
+  },
+  {
+   "t": 44.08,
+   "who": "cleo",
+   "seq": 8,
+   "kind": "fact"
+  },
+  {
+   "t": 46.52,
+   "who": "cleo",
+   "kind": "release",
+   "what": "docs"
+  },
+  {
+   "t": 48.59,
+   "who": "dune",
+   "kind": "release",
+   "what": "src/store"
+  },
+  {
+   "t": 49.87,
+   "who": "dune",
+   "kind": "release",
+   "what": "tests"
+  },
+  {
+   "t": 51.89,
+   "who": "ada",
+   "kind": "release",
+   "what": "src/cli"
+  },
+  {
+   "t": 53.08,
+   "who": "ada",
+   "seq": 9,
+   "kind": "post"
+  }
+ ]
+}
