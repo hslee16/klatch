@@ -68,6 +68,9 @@ pub struct AskCounts {
     /// the room tier (#3058); the roll-up does not print them.
     pub opened_by: Counts,
     pub answered_by: Counts,
+    /// Asks routed to a member, once for each member, and those that member answered. For the room tier (#3058).
+    pub routed: i64,
+    pub routed_answered: i64,
 }
 
 /// `@name`s of a room's member in another's unsealed message, and those the named member posted after (#3058). Zero in a
