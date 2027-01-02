@@ -56,6 +56,9 @@ pub struct RoomStats {
     /// `@name`s of a member in another's unsealed message, and those the member named posted after.
     pub mentions: i64,
     pub mentions_replied: i64,
+    /// Asks klatch routed to a member, once for each member, and those that member answered.
+    pub routed: i64,
+    pub routed_answered: i64,
     /// Members who posted and whose read cursor never moved.
     pub never_read: i64,
     /// The critical path of asks and answers (#3061), when anyone answered another's ask.
@@ -100,6 +103,8 @@ impl RoomStats {
             answers_given_by: u.asks.answered_by.clone(),
             mentions: u.mentions.made,
             mentions_replied: u.mentions.replied,
+            routed: u.asks.routed,
+            routed_answered: u.asks.routed_answered,
             never_read: u.members.never_read,
             handoff: u.handoff.clone(),
         }
@@ -149,6 +154,15 @@ impl RoomStats {
                 self.mentions, self.mentions_replied
             ),
         );
+        if self.routed > 0 {
+            put(
+                &mut o,
+                format_args!(
+                    "asks routed to a member: {}, answered by that member: {}\n",
+                    self.routed, self.routed_answered
+                ),
+            );
+        }
         put(
             &mut o,
             format_args!(
@@ -227,6 +241,7 @@ impl RoomStats {
             "asks_opened_by": by(&self.asks_opened_by),
             "answers_given_by": by(&self.answers_given_by),
             "mentions": {"made": self.mentions, "replied": self.mentions_replied},
+            "routed": {"made": self.routed, "answered": self.routed_answered},
             "never_read": self.never_read,
             "critical_path": self.handoff.as_ref().map(|c| json!({
                 "seconds": c.seconds,

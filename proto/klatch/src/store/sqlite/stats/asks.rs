@@ -117,6 +117,37 @@ fn by_member<'a>(names: impl Iterator<Item = &'a String>) -> Counts {
     counts
 }
 
+/// Created asks klatch routed to a member other than the asker, once for each member, and those of them that member
+/// answered. Routes older than their keep time are pruned, so an old window counts fewer.
+fn routed_to_members(
+    conn: &Connection,
+    o: &StatsOptions,
+    created: &Created,
+    answered: &HashSet<(String, AskKey)>,
+) -> Result<(i64, i64)> {
+    if !has(conn, "ask_routes")? {
+        return Ok((0, 0));
+    }
+    let routes: Vec<(String, i64, String)> = rows(
+        conn,
+        "SELECT DISTINCT room,seq,member FROM ask_routes WHERE (?1 IS NULL OR room=?1)",
+        o,
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let (mut made, mut done) = (0, 0);
+    for (room, seq, member) in routes {
+        let key = (room, seq);
+        if created
+            .get(&key)
+            .is_some_and(|(asker, _, _)| *asker != member)
+        {
+            made += 1;
+            done += i64::from(answered.contains(&(member, key)));
+        }
+    }
+    Ok((made, done))
+}
+
 fn answers_and_closes(words: &[AskWord], sealed: &HashSet<String>, created: &Created) -> Outcomes {
     let mut first: HashMap<AskKey, i64> = HashMap::new();
     let mut latest_close: HashMap<AskKey, (i64, bool)> = HashMap::new();
@@ -232,7 +263,10 @@ pub(super) fn asks(
     let (first_answer_median, first_answer_p90) =
         median_and_p90(done.first.values().copied().collect());
     let (with_refs, ref_kinds) = with_refs(conn, o, &created)?;
+    let (routed, routed_answered) = routed_to_members(conn, o, &created, &done.answered)?;
     Ok(AskCounts {
+        routed,
+        routed_answered,
         sealed_unread,
         created: created.len() as i64,
         answered: done.first.len() as i64,
