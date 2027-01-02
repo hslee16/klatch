@@ -1,9 +1,9 @@
 use super::*;
 
-#[path = "../../../tests/common/orphan_guard.rs"]
-mod orphan_guard;
 #[cfg(test)]
 mod non_utf8_tests;
+#[path = "../../../tests/common/orphan_guard.rs"]
+mod orphan_guard;
 #[cfg(test)]
 mod orphan_tests;
 use crate::harness::ancestry::{Miss, find_session, unregistered_agent_below};
