@@ -137,7 +137,8 @@ pub(crate) fn run_ps_gated(
     if !status.success() || out.len() > cap {
         return None;
     }
-    String::from_utf8(out).ok()
+    // another program's name or arguments may hold any byte: one bad one must not blank the whole table (#3516)
+    Some(String::from_utf8_lossy(&out).into_owned())
 }
 
 /// One run's reader slot. The count `live` holds only readers that outlive their run (a descendant of `ps` keeps the

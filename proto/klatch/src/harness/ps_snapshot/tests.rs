@@ -1,5 +1,7 @@
 use super::*;
 
+#[cfg(test)]
+mod non_utf8_tests;
 #[path = "../../../tests/common/orphan_guard.rs"]
 mod orphan_guard;
 #[cfg(test)]

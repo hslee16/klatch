@@ -116,7 +116,7 @@ class Orphans(unittest.TestCase):
                           "--seed", "1", "--max-run-usd", "5", "--max-suite-usd", "50", "--wall-s", "60"])
 
         def agents():
-            out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], stdout=subprocess.PIPE, text=True).stdout
+            out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], stdout=subprocess.PIPE, text=True, errors="replace").stdout
             rows = [line.split(None, 2) for line in out.splitlines()]
             found = [int(r[0]) for r in rows if len(r) == 3 and int(r[1]) == p.pid and "fake_agent.py" in r[2]]
             return found if len(found) >= 2 else None

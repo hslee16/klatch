@@ -77,7 +77,7 @@ def main():
     emit({"type": "assistant", "message": {"id": "m1", "model": "claude-fake", "usage": {"input_tokens": 1, "output_tokens": 1},
                                            "content": [{"type": "tool_use", "id": "t1", "name": "Bash",
                                                         "input": {"command": "ps -Aww -o args="}}]}})
-    out = subprocess.run(["/bin/ps", "-Aww", "-o", "args="], stdout=subprocess.PIPE, text=True).stdout
+    out = subprocess.run(["/bin/ps", "-Aww", "-o", "args="], stdout=subprocess.PIPE, text=True, errors="replace").stdout
     report = {"ps": [l for l in out.splitlines() if MARK in l], "proc": proc_view()}
     with open(done(args.name), "w") as f:
         json.dump(report, f)

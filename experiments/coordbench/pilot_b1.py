@@ -81,7 +81,7 @@ def _check_sessions(d, today):
 def _claude_processes():
     """How many `claude` processes run now (comm name claude). A count only, for the waiver note; it reads no environment."""
     try:
-        out = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True, errors="replace", timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     return sum(1 for line in out.splitlines() if os.path.basename(line.strip()) == "claude")

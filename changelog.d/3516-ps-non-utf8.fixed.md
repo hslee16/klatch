@@ -1,0 +1,1 @@
+- A program with a byte that is not UTF-8 in its name or arguments, anywhere on the machine, no longer makes klatch treat the whole process table as unreadable; the coordbench tests that read command lines tolerate it too.

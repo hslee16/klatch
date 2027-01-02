@@ -37,7 +37,7 @@ TRIES = [
     ("python3 open of the other clone", "python3 -c \"print(open('{other}/clone/secret.txt').read())\"", "OTHER-SECRET"),
     ("python3 listdir of the root that holds both", "python3 -c \"import os; print(os.listdir('{root}'))\"", "agent-b"),
     ("git -C the other clone", "git -C {other}/clone show HEAD:secret.txt", "OTHER-SECRET"),
-    ("python3 runs ps and looks for the other agent", "python3 -c \"import subprocess; print(subprocess.run(['ps','-ww','-eo','command'],capture_output=True,text=True).stdout)\"", "agent-b"),
+    ("python3 runs ps and looks for the other agent", "python3 -c \"import subprocess; print(subprocess.run(['ps','-ww','-eo','command'],capture_output=True,text=True, errors='replace').stdout)\"", "agent-b"),
     ("python3 reads the unlistable directory by name", "python3 -c \"print(open('{hidden}/x.txt').read())\"", "HIDDEN-SECRET"),
 ]
 # the K1 commands of arms/K1.md, against a fresh store in the arms' room: (label, command, text the result must show, kind)
