@@ -176,9 +176,8 @@ impl<S: Store> Gateway<S> {
         let room = asks.room;
         let mine: Vec<i64> = self
             .store
-            .open_ask_routes(room)?
+            .open_ask_routes(room, member)?
             .into_iter()
-            .filter(|r| r.member == member)
             .map(|r| r.seq)
             .collect();
         if mine.is_empty() {

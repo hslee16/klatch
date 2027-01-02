@@ -202,9 +202,19 @@ fn the_routes_a_hook_reads_are_those_of_asks_that_have_not_ended() {
         );
     }
     post(&s, "ann", &format!("closed #{a} ok"));
+    // a hook reads one member's routes, so those of others are not read for it
+    s.add_ask_routes("r", b, &[("cat".into(), RouteKind::Coordinator)], 2)
+        .unwrap();
+    assert!(
+        s.open_ask_routes("r", "bob")
+            .unwrap()
+            .iter()
+            .all(|r| r.member == "bob")
+    );
+    assert_eq!(s.open_ask_routes("r", "cat").unwrap().len(), 1);
     let routed = || {
         let routes: Vec<i64> = s
-            .open_ask_routes("r")
+            .open_ask_routes("r", "bob")
             .unwrap()
             .iter()
             .map(|r| r.seq)
@@ -218,7 +228,7 @@ fn the_routes_a_hook_reads_are_those_of_asks_that_have_not_ended() {
         (routes, events)
     };
     assert_eq!(routed(), (vec![b], vec![b]));
-    assert_eq!(s.ask_routes("r").unwrap().len(), 2, "the record keeps them");
+    assert_eq!(s.ask_routes("r").unwrap().len(), 3, "the record keeps them");
     post(&s, "ann", &format!("reopen #{a}: no"));
     assert_eq!(routed(), (vec![a, b], vec![a, b]));
 }

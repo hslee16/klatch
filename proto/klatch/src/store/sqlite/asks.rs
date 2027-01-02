@@ -222,14 +222,16 @@ impl SqliteStore {
         })
     }
 
+    /// Every route of `room`, or with `open_of` only that member's routes of asks that have not ended. The member is
+    /// tested on the primary key, so another member's rows cost no row or `settled_words` lookup (#2973).
     pub(super) fn do_ask_routes(
         &self,
         room: &str,
-        ended_too: bool,
+        open_of: Option<&str>,
     ) -> Result<Vec<crate::domain::AskRoute>> {
         self.rows(
-            "SELECT seq,member,kind,ts FROM ask_routes r WHERE room=?1 AND (?2 OR NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=r.room AND s.seq=r.seq AND s.ask=r.seq)) ORDER BY seq,member",
-            params![room, ended_too],
+            "SELECT seq,member,kind,ts FROM ask_routes r WHERE room=?1 AND (?2 IS NULL OR (member=?2 AND NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=r.room AND s.seq=r.seq AND s.ask=r.seq))) ORDER BY seq,member",
+            params![room, open_of],
             |r| {
                 Ok(crate::domain::AskRoute {
                     seq: r.get(0)?,

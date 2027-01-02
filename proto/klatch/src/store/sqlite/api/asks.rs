@@ -192,11 +192,11 @@ impl AskStore for SqliteStore {
     }
 
     fn ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
-        self.do_ask_routes(room, true)
+        self.do_ask_routes(room, None)
     }
 
-    fn open_ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
-        self.do_ask_routes(room, false)
+    fn open_ask_routes(&self, room: &str, member: &str) -> Result<Vec<crate::domain::AskRoute>> {
+        self.do_ask_routes(room, Some(member))
     }
 
     fn open_route_events(&self, room: &str) -> Result<Vec<(i64, String, i64)>> {

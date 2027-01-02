@@ -235,10 +235,12 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(Vec::new())
     }
 
-    /// `ask_routes` for a reader that acts on open asks only: a store with state about ended asks may leave theirs
-    /// out (#2973).
-    fn open_ask_routes(&self, room: &str) -> Result<Vec<crate::domain::AskRoute>> {
-        self.ask_routes(room)
+    /// The routes of `member` in `ask_routes`, for a reader that acts on open asks only: a store with state about ended
+    /// asks may leave theirs out, and need not read those of other members (#2973).
+    fn open_ask_routes(&self, room: &str, member: &str) -> Result<Vec<crate::domain::AskRoute>> {
+        let mut all = self.ask_routes(room)?;
+        all.retain(|r| r.member == member);
+        Ok(all)
     }
 
     /// Record a routing outcome (`taken`, `lapsed` or `escalated`) of ask `seq`, once per ask and outcome, with the
