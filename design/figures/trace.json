@@ -1,178 +1,215 @@
 {
- "source": "scripted agents, real klatch binary (0.2.0-alpha.5), throwaway store; behaviour and pacing made up",
+ "source": "live run: four Claude agents (sonnet), real klatch binary (0.2.0-alpha.5), throwaway store, made-up task",
  "agents": [
   "ada",
   "brio",
   "cleo",
   "dune"
  ],
- "end": 55.08,
+ "end": 98.3,
  "events": [
   {
-   "t": 3.08,
-   "who": "ada",
+   "t": 10.3,
+   "who": "cleo",
    "seq": 1,
+   "kind": "ask"
+  },
+  {
+   "t": 10.82,
+   "who": "ada",
+   "what": "tasklog/models.py",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 14.3,
+   "who": "brio",
+   "seq": 2,
+   "kind": "answer",
+   "ref": 1
+  },
+  {
+   "t": 14.44,
+   "who": "ada",
+   "what": "tasklog/models.py",
+   "kind": "release"
+  },
+  {
+   "t": 14.64,
+   "who": "ada",
+   "what": "tasklog/parser.py",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 14.94,
+   "who": "brio",
+   "what": "tasklog/store.py",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 19.94,
+   "who": "ada",
+   "what": "tasklog/models.py",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 25.02,
+   "who": "ada",
+   "what": "tasklog/models.py",
+   "kind": "release"
+  },
+  {
+   "t": 25.27,
+   "who": "ada",
+   "what": "tasklog/parser.py",
+   "kind": "release"
+  },
+  {
+   "t": 26.3,
+   "who": "ada",
+   "seq": 3,
    "kind": "post"
   },
   {
-   "t": 4.8,
-   "who": "ada",
-   "kind": "claim",
-   "what": "src/parser"
-  },
-  {
-   "t": 5.82,
-   "who": "brio",
-   "kind": "claim",
-   "what": "src/store"
-  },
-  {
-   "t": 7.35,
+   "t": 28.06,
    "who": "cleo",
-   "kind": "refused",
-   "what": "src/parser"
-  },
-  {
-   "t": 8.38,
-   "who": "cleo",
+   "what": "tasklog/cli.py",
    "kind": "claim",
-   "what": "docs"
+   "ttl": 600
   },
   {
-   "t": 9.9,
+   "t": 28.3,
    "who": "dune",
-   "kind": "claim",
-   "what": "tests"
-  },
-  {
-   "t": 12.08,
-   "who": "cleo",
-   "seq": 1,
-   "kind": "dm",
-   "to": "ada"
-  },
-  {
-   "t": 14.08,
-   "who": "ada",
-   "seq": 2,
-   "kind": "dm",
-   "to": "cleo"
-  },
-  {
-   "t": 16.08,
-   "who": "brio",
-   "seq": 2,
+   "seq": 4,
    "kind": "ask"
   },
   {
-   "t": 19.08,
-   "who": "dune",
-   "seq": 3,
+   "t": 30.99,
+   "who": "brio",
+   "what": "tasklog/store.py",
+   "kind": "release"
+  },
+  {
+   "t": 31.3,
+   "who": "ada",
+   "seq": 5,
+   "kind": "post"
+  },
+  {
+   "t": 31.3,
+   "who": "brio",
+   "seq": 6,
    "kind": "fact"
   },
   {
-   "t": 20.08,
-   "who": "ada",
-   "seq": 4,
-   "kind": "answer",
-   "ref": 2
-  },
-  {
-   "t": 23.56,
-   "who": "ada",
-   "kind": "release",
-   "what": "src/parser"
-  },
-  {
-   "t": 25.09,
+   "t": 33.23,
    "who": "cleo",
-   "kind": "claim",
-   "what": "src/parser"
+   "what": "tasklog/cli.py",
+   "kind": "release"
   },
   {
-   "t": 27.08,
-   "who": "brio",
-   "seq": 1,
-   "kind": "dm",
-   "to": "dune"
-  },
-  {
-   "t": 29.08,
+   "t": 33.75,
    "who": "dune",
-   "seq": 5,
-   "kind": "ask"
-  },
-  {
-   "t": 32.29,
-   "who": "cleo",
-   "kind": "release",
-   "what": "src/parser"
-  },
-  {
-   "t": 33.08,
-   "who": "brio",
-   "seq": 6,
-   "kind": "answer",
-   "ref": 5
-  },
-  {
-   "t": 35.85,
-   "who": "ada",
+   "what": "tests/test_parser.py",
    "kind": "claim",
-   "what": "src/cli"
+   "ttl": 600
   },
   {
-   "t": 38.39,
-   "who": "brio",
-   "kind": "release",
-   "what": "src/store"
+   "t": 34.28,
+   "who": "dune",
+   "what": "tests/test_store.py",
+   "kind": "claim",
+   "ttl": 600
   },
   {
-   "t": 39.08,
+   "t": 34.3,
    "who": "brio",
    "seq": 7,
    "kind": "post"
   },
   {
-   "t": 41.48,
-   "who": "dune",
-   "kind": "claim",
-   "what": "src/store"
+   "t": 36.3,
+   "who": "ada",
+   "seq": 8,
+   "kind": "post"
   },
   {
-   "t": 44.08,
+   "t": 36.3,
    "who": "cleo",
-   "seq": 8,
+   "seq": 9,
+   "kind": "answer",
+   "ref": 4
+  },
+  {
+   "t": 43.71,
+   "who": "dune",
+   "what": "tests/test_cli.py",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 44.23,
+   "who": "dune",
+   "what": "README.md",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 44.65,
+   "who": "dune",
+   "what": "tests/__init__.py",
+   "kind": "claim",
+   "ttl": 600
+  },
+  {
+   "t": 91.3,
+   "who": "cleo",
+   "seq": 10,
+   "kind": "post"
+  },
+  {
+   "t": 93.8,
+   "who": "dune",
+   "what": "tests/test_parser.py",
+   "kind": "release"
+  },
+  {
+   "t": 94.36,
+   "who": "dune",
+   "what": "tests/test_store.py",
+   "kind": "release"
+  },
+  {
+   "t": 94.74,
+   "who": "dune",
+   "what": "tests/test_cli.py",
+   "kind": "release"
+  },
+  {
+   "t": 95.18,
+   "who": "dune",
+   "what": "tests/__init__.py",
+   "kind": "release"
+  },
+  {
+   "t": 95.66,
+   "who": "dune",
+   "what": "README.md",
+   "kind": "release"
+  },
+  {
+   "t": 96.3,
+   "who": "dune",
+   "seq": 11,
    "kind": "fact"
   },
   {
-   "t": 46.52,
-   "who": "cleo",
-   "kind": "release",
-   "what": "docs"
-  },
-  {
-   "t": 48.59,
+   "t": 96.3,
    "who": "dune",
-   "kind": "release",
-   "what": "src/store"
-  },
-  {
-   "t": 49.87,
-   "who": "dune",
-   "kind": "release",
-   "what": "tests"
-  },
-  {
-   "t": 51.89,
-   "who": "ada",
-   "kind": "release",
-   "what": "src/cli"
-  },
-  {
-   "t": 53.08,
-   "who": "ada",
-   "seq": 9,
+   "seq": 12,
    "kind": "post"
   }
  ]

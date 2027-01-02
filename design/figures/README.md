@@ -5,7 +5,8 @@ The top-level `README.md` shows the first.
 
 ```
 node design/figures/build.mjs                      # rebuild from trace.json
-python3 design/figures/record.py [path/to/klatch]  # record trace.json again
+python3 design/figures/live.py [path/to/klatch]    # record trace.json from a real run (macOS, uses model quota)
+python3 design/figures/record.py [path/to/klatch]  # or from scripted agents, no model
 ```
 
 `build.mjs` writes `architecture-light.svg` and `architecture-dark.svg` (committed) and the interactive page
@@ -15,9 +16,12 @@ python3 design/figures/record.py [path/to/klatch]  # record trace.json again
 |---|---|
 | `render.mjs` | the renderer: data to SVG, and the theme tokens |
 | `build.mjs`, `page.css`, `app.js` | the generator and the page source |
-| `record.py`, `trace.json` | the scripted-data export and its last recording |
+| `live.py`, `record.py` | record a run of real or of scripted agents |
+| `trace.json` | the last recording |
 
-Everything shown is scripted: invented agents on an invented task, no model. `trace.json` holds no message text.
+`trace.json` is from a live run: four Claude Sonnet agents (`claude -p`) building a small made-up task logger, told in
+their prompt to coordinate through klatch. It is one run, not a measurement. The six-step architecture figure is drawn by
+hand in `render.mjs` and uses no recording. `trace.json` holds names, kinds, times and claimed paths, no message text.
 
 Fonts are not committed or embedded. The stacks name the theme faces first and fall back to the system fonts, so the
 look depends on what the reader has installed.

@@ -1,4 +1,4 @@
-// Rebuilds the figures from the scripted data in trace.json: node design/figures/build.mjs
+// Rebuilds the figures from the recorded run in trace.json: node design/figures/build.mjs
 // No dependencies; the same input gives the same bytes. Writes the two committed README files beside this script,
 // and the interactive page (not committed) into page/.
 import fs from 'node:fs';
@@ -41,7 +41,7 @@ ${css}
 <div class="row js-only"><button id="archplay" class="primary" type="button">Pause</button><span id="steps" class="row"></span></div><div id="arch">${archSVG({ width: 960 })}</div>
 </section>
 <section>
-<h2>One run, replayed</h2><p>Scripted agents, not a model. Each event is a real klatch record from a throwaway store; what the agents did, and how fast, is made up.</p>
+<h2>One run, replayed</h2><p>${trace.source.startsWith('live') ? 'Four Claude Sonnet agents, told to coordinate through klatch, building a small made-up task logger. One run, not a measurement. Each event is a real klatch record from a throwaway store.' : 'Scripted agents, not a model. Each event is a real klatch record from a throwaway store; what the agents did, and how fast, is made up.'}</p>
 <div id="replay"><div id="counters" class="js-only"></div>
 <div class="row js-only"><button id="play" class="primary" type="button">Play</button><span id="speed" class="row"><button type="button" data-v="1" aria-pressed="true">1×</button><button type="button" data-v="2" aria-pressed="false">2×</button><button type="button" data-v="0.5" aria-pressed="false">½×</button></span><input id="scrub" type="range" min="0" step="0.1" aria-label="Time in the run"><span id="clock"></span></div>
 <div id="stage"><div id="trace">${traceSVG(trace, { width: 1088 })}</div><div id="tip" role="tooltip" hidden></div></div><ul id="ticker"></ul></div>
